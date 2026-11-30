@@ -74,3 +74,37 @@ class HrDatabase:
             db.row_factory = sqlite3.Row
             rows = db.execute("SELECT * FROM pto_requests WHERE idempotency_key = ?", (key,))
             return [dict(row) for row in rows]
+
+    @classmethod
+    def overlapping_requests(cls, rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+        """
+        Read-only: bookings the same employee already had, made by other calls, whose dates overlap a row this call
+        wrote.
+
+        Two date ranges overlap when each starts on or before the day the other ends. Dates are YYYY-MM-DD text,
+        which sorts like the dates themselves, so SQLite compares them directly. Only rows written before this
+        call's first row count, so an earlier booking is never flagged because of a later one.
+
+        :param rows: The rows this call wrote (from requests_with_key).
+        :param key: This call's key; its own rows are never counted as overlapping themselves.
+        :return: Each overlapping booking once, oldest first. Empty if this call wrote nothing.
+        """
+        if not rows:
+            return []
+        first: int = min(row.get("request_id") for row in rows)
+        found: dict[int, dict[str, Any]] = {}
+        with closing(sqlite3.connect(f"file:{cls.PATH}?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            for row in rows:
+                others = db.execute(
+                    "SELECT * FROM pto_requests"
+                    " WHERE employee_id = ?"
+                    " AND idempotency_key != ?"  # not this call's own rows
+                    " AND request_id < ?"  # written before this call
+                    " AND start_date <= ?"  # the other booking starts before this one ends...
+                    " AND end_date >= ?",  # ...and ends after this one starts
+                    (row.get("employee_id"), key, first, row.get("end_date"), row.get("start_date")),
+                )
+                for other in map(dict, others):  # sqlite3.Row has no .get(), so make each a dict first
+                    found[other.get("request_id")] = other
+        return [found.get(request_id) for request_id in sorted(found)]

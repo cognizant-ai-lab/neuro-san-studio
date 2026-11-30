@@ -137,7 +137,10 @@ class VerifierConsole:
         verdict: str = data.get("verdict")
         color: str = self.GREEN if verdict in ("verified", "failure_confirmed") else self.RED
         # Independent re-check: look the key up in the database again now, and judge it again.
-        again: str = PtoVerifier.check(args, reply, HrDatabase.requests_with_key(key)).get("verdict")
+        rows_now: list[dict[str, Any]] = HrDatabase.requests_with_key(key)
+        again: str = PtoVerifier.check(args, reply, rows_now, HrDatabase.overlapping_requests(rows_now, key)).get(
+            "verdict"
+        )
         agrees: str = (
             "agrees" if again == verdict else f"{self.RED}now says {again} (database changed since){self.RESET}"
         )

@@ -37,9 +37,9 @@ the anchor catches it, because the rewritten record no longer ends at the anchor
 
 | Verdict | Meaning |
 |---|---|
-| `verified` | The tool reported success, and exactly one row with this key matches the request. |
+| `verified` | The tool reported success, and exactly one row with this key matches the request, and it double-books nothing. |
 | `failure_confirmed` | The tool reported an error, and nothing was written: an honest failure. |
-| `not_verified` | Anything else. The verdict lists each problem (no row, extra rows, a wrong field). |
+| `not_verified` | Anything else. The verdict lists each problem (no row, extra rows, a wrong field, a double booking). |
 
 ### Faults
 
