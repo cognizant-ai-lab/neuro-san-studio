@@ -105,17 +105,30 @@ class ProvenanceMiddleware(AgentMiddleware):
         reply: str = str(result.content) if isinstance(result, ToolMessage) else str(result)
         graph.extend(user, name, "tool_reply", {"idempotency_key": key, "reply": reply})
 
-        # 6. Check the database: read the rows under this key (read-only connection), compare with the request.
-        rows: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.requests_with_key, key)
-        verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows)
+        # 6. Check the database (read-only): this call's rows, and any earlier bookings they double-book.
+        verification: dict[str, Any] = await self.check_database(args, reply, key)
 
         # 7. Record the verdict, linked back to the call it checked, then anchor the graph's newest hash outside it.
-        graph.extend(user, name, "verification", {"idempotency_key": key, **verdict, "rows": rows}, also=[call])
+        graph.extend(user, name, "verification", verification, also=[call])
         AnchorLog.record(graph.run_id, graph.head())
         # Save the whole graph after every verification, so a separate process (the terminal verifier) can read it.
         self.LIVE_RECORD.parent.mkdir(exist_ok=True)
         graph.save(self.LIVE_RECORD)
-        self.logger.info("PTO call %s: %s %s", key, verdict.get("verdict"), verdict.get("problems"))
+        self.logger.info("PTO call %s: %s %s", key, verification.get("verdict"), verification.get("problems"))
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
         return result
+
+    @staticmethod
+    async def check_database(args: dict[str, Any], reply: str, key: str) -> dict[str, Any]:
+        """
+        Read the rows under this call's key and the earlier bookings they overlap (read-only connections), and
+        judge them with PtoVerifier.
+
+        :return: The verification node's data: the verdict, plus the rows and overlapping bookings it rests on, so
+            the evidence for the verdict is covered by the graph's hashes.
+        """
+        rows: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.requests_with_key, key)
+        overlapping: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.overlapping_requests, rows, key)
+        verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows, overlapping)
+        return {"idempotency_key": key, **verdict, "rows": rows, "overlapping": overlapping}
