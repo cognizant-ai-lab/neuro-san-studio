@@ -1,0 +1,159 @@
+<!--
+Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+END COPYRIGHT
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PTO Task Verification</title>
+    <!-- The same font and markdown libraries as apps/cruse -->
+    <link href="https://fonts.googleapis.com/css?family=Inter:400,600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <link rel="stylesheet" type="text/css" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+    <!-- Full-width header, as in apps/cruse -->
+    <header>
+        <div class="header-row">
+            <div class="brand">
+                <img class="logo" src="https://cognizant.scene7.com/is/image/cognizant/lab-logo-new-1?fmt=png-alpha"
+                     alt="Cognizant AI Lab" onerror="this.replaceWith(Object.assign(document.createElement('span'),
+                     {className: 'logo-text', textContent: 'Cognizant AI Lab'}))">
+                <span class="divider"></span>
+                <h1>PTO Task Verification</h1>
+            </div>
+            <div class="header-controls">
+                <span class="pill" id="agent-pill"><span class="dot"></span><span>Agent server: connecting</span></span>
+                <span class="pill" id="record-pill"><span class="dot"></span><span>Record: no calls yet</span></span>
+                <button class="button ghost" id="new-chat" type="button">New Chat</button>
+                <button class="button danger" id="reset-demo" type="button">Reset Demo</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Two-panel main content: the verifier on the left, the chat on the right, as in apps/cruse -->
+    <div class="interface-row">
+        <main id="verifier-section" aria-label="Verifier">
+            <section class="card" aria-labelledby="fault-title">
+                <div class="card-head"><h2 id="fault-title">Fault Switch</h2></div>
+                <div class="faults" id="faults"></div>
+            </section>
+
+            <section class="card" aria-labelledby="db-title">
+                <div class="card-head"><h2 id="db-title">HR Database</h2></div>
+                <div class="db-label"><code>pto_requests</code></div>
+                <div class="table-wrap">
+                    <table class="db-table">
+                        <thead>
+                            <tr><th>request_id</th><th>idempotency_key</th><th>employee_id</th><th>start_date</th>
+                                <th>end_date</th><th>status</th><th>created_at</th><th>written by</th></tr>
+                        </thead>
+                        <tbody id="db-requests"></tbody>
+                    </table>
+                </div>
+                <div class="db-missing" id="db-missing" hidden></div>
+                <div class="tamper-buttons">
+                    <button class="button danger" id="add-row" type="button">Add row</button>
+                    <button class="button ghost" id="restore-db" type="button">Restore DB</button>
+                </div>
+                <div class="row-editor" id="row-editor" hidden>
+                    <strong id="row-title"></strong>
+                    <div class="row-fields">
+                        <label>idempotency_key<input id="row-idempotency-key" data-field="idempotency_key" spellcheck="false"></label>
+                        <label>employee_id<input id="row-employee-id" data-field="employee_id" spellcheck="false"></label>
+                        <label>start_date<input id="row-start-date" data-field="start_date" spellcheck="false"></label>
+                        <label>end_date<input id="row-end-date" data-field="end_date" spellcheck="false"></label>
+                        <label>status<input id="row-status" data-field="status" spellcheck="false"></label>
+                    </div>
+                    <div class="tamper-buttons">
+                        <button class="button danger" id="row-save" type="button">Save</button>
+                        <button class="button danger" id="row-delete" type="button">Delete row</button>
+                        <button class="button ghost" id="row-cancel" type="button">Cancel</button>
+                    </div>
+                </div>
+                <div class="db-label"><code>employees</code></div>
+                <div class="employees" id="db-employees"></div>
+            </section>
+
+            <section class="card" aria-labelledby="progress-title">
+                <div class="card-head">
+                    <h2 id="progress-title">Live Progress</h2>
+                    <p class="hint" id="progress-hint">Waiting for a request.</p>
+                </div>
+                <div class="progress-label">Agent network</div>
+                <div class="agent-graph-wrap"><svg id="agent-graph" role="img" aria-label="Agent network"></svg></div>
+                <div class="progress-label">Verification steps</div>
+                <ol class="steps" id="steps"></ol>
+            </section>
+
+            <section class="card" aria-labelledby="requests-title">
+                <div class="card-head"><h2 id="requests-title">Requests</h2></div>
+                <div id="requests"><p class="empty">No bookings yet.</p></div>
+            </section>
+
+            <section class="card" aria-labelledby="record-title">
+                <div class="card-head"><h2 id="record-title">Provenance Record</h2></div>
+                <div class="checks" id="checks"></div>
+                <div class="tamper-buttons">
+                    <button class="button ghost" id="check-session" type="button">Check Session</button>
+                    <button class="button danger" id="tamper-edit" type="button">Edit verdict</button>
+                    <button class="button danger" id="tamper-rewrite" type="button">Edit verdict + rehash</button>
+                    <button class="button ghost" id="restore" type="button">Restore</button>
+                </div>
+                <ol class="chain" id="chain"><li class="empty">Empty.</li></ol>
+                <div class="node-editor" id="node-editor" hidden>
+                    <div class="editor-head"><strong id="editor-title"></strong><code id="editor-links"></code></div>
+                    <label for="editor-data" class="visually-hidden">Node contents</label>
+                    <textarea id="editor-data" rows="12" spellcheck="false"></textarea>
+                    <p class="editor-error" id="editor-error" hidden></p>
+                    <div class="tamper-buttons">
+                        <button class="button danger" id="editor-save" type="button">Save</button>
+                        <button class="button danger" id="editor-rehash" type="button">Save + rehash</button>
+                        <button class="button ghost" id="editor-cancel" type="button">Cancel</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <section id="chat-interface" aria-label="Employee chat">
+            <h2>Employee Chat</h2>
+            <div class="chat-box" id="messages">
+                <div class="empty-chat" id="empty-chat">
+                    <p>Ask the agent to book a day off.</p>
+                </div>
+            </div>
+            <div class="sample-row">
+                <span class="sample-label">Sample:</span>
+                <button class="suggestion" id="suggestion" type="button">I'm employee E-1042. Please schedule
+                    PTO for me on December 3, 2026.</button>
+            </div>
+            <form id="user-input-section">
+                <label for="chat-input" class="visually-hidden">Message</label>
+                <textarea id="chat-input" rows="3" placeholder="Type a message to the HR assistant…"></textarea>
+                <button type="submit" id="send-button">Send</button>
+            </form>
+            <small class="credit">Powered by Neuro-San</small>
+        </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+
+    <script src="{{ url_for('static', path='app.js') }}"></script>
+</body>
+</html>
