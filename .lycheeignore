@@ -23,6 +23,10 @@ https://test
 https://www.united.com/
 https://mcp/
 
+# YouTube channel pages send lychee more than 16 KB of headers, over its HTTP/2 limit.
+# Video links still pass because lychee checks them through their thumbnail image.
+https://www.youtube.com/@decision-ai
+
 # Login-walled pages that redirect through an auth flow lychee can't resolve
 https://admin.mistral.ai/
 
