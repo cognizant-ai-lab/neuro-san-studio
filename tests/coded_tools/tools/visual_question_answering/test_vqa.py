@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import asyncio
+import subprocess
 import threading
 from typing import Any
 from unittest import TestCase
@@ -55,3 +56,13 @@ class TestVisualQuestionAnswering(TestCase):
             with self.assertRaises(RuntimeError) as raised:
                 asyncio.run(tool.async_invoke({}, {}))
         self.assertIs(raised.exception, error)
+
+    def test_async_invoke_returns_message_on_timeout(self) -> None:
+        """Return the timeout message, not a TypeError, when the model call runs past timeout_sec."""
+        tool = VisualQuestionAnswering()
+        args: dict[str, Any] = {"query": "What is in this picture?", "timeout_sec": 5}
+        timeout = subprocess.TimeoutExpired(cmd="predict.py", timeout=5)
+        with patch("coded_tools.tools.visual_question_answering.vqa.subprocess.run", side_effect=timeout) as run:
+            result = asyncio.run(tool.async_invoke(args, {"file_path": "picture.jpg"}))
+        self.assertEqual(result, "Query timed out after 5 seconds")
+        self.assertEqual(run.call_args.kwargs.get("timeout"), 5)

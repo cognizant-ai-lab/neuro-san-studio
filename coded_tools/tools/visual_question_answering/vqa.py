@@ -186,7 +186,7 @@ class VisualQuestionAnswering(CodedTool):
                 check=False,  # don’t raise automatically; we’ll return stderr if needed
             )
         except subprocess.TimeoutExpired:
-            return "Query timed out after " + timeout_sec + " seconds"
+            return "Query timed out after " + str(timeout_sec) + " seconds"
 
         # Parse/return
         payload = {
