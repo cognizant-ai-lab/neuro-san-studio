@@ -80,8 +80,8 @@ class TestAgentNetworkHtmlGenerator(TestCase):
 
         self.assertEqual(["front_man", "helper", "/other_network", "http://localhost:8000/mcp"], net.get_nodes())
         self.assertEqual("#4169E1", net.get_node("helper").get("color"))
-        self.assertEqual("#808080", net.get_node("/other_network").get("color"))
-        self.assertEqual("#808080", net.get_node("http://localhost:8000/mcp").get("color"))
+        self.assertEqual("#696969", net.get_node("/other_network").get("color"))
+        self.assertEqual("#696969", net.get_node("http://localhost:8000/mcp").get("color"))
         self.assertEqual(1, net.get_node("/other_network").get("level"))
         self.assertEqual(1, net.get_node("http://localhost:8000/mcp").get("level"))
         expected_edges: list[tuple[str, str]] = [

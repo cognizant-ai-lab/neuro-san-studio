@@ -143,7 +143,8 @@ class AgentNetworkHtmlGenerator(CodedTool):
                 net.add_node(
                     tool_name,
                     label=tool_name,
-                    color="#808080",  # Gray for anything defined outside this network
+                    # Gray for anything defined outside this network, dark enough for the white label to stay readable
+                    color="#696969",
                     shape="box",
                     # A fixed width wraps a long URL instead of running into the next box.
                     widthConstraint={
