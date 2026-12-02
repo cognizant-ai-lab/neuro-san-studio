@@ -23,6 +23,12 @@ https://test
 https://www.united.com/
 https://mcp/
 
+# Since 2026-12-01, YouTube sends non-Chrome clients a 13 KB Connection-Allowlist-Report-Only header.
+# That brings its pages to about 19 KB of headers, over lychee's 16 KB HTTP/2 limit.
+# Video links still pass because lychee checks them through their thumbnail image.
+# Remove once YouTube drops the header or lychee accepts larger headers.
+https://www.youtube.com/@decision-ai
+
 # Login-walled pages that redirect through an auth flow lychee can't resolve
 https://admin.mistral.ai/
 
