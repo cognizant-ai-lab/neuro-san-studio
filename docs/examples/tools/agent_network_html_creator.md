@@ -34,6 +34,8 @@ To run this agent, ensure the following:
 - Draws the agents the network defines as blue boxes, and the other networks or MCP servers they call as gray boxes.
 - If the `agent_name` is not provided or the corresponding file is invalid or missing, the tool will attempt to retrieve
 the name from `sly_data`.
+- Saves the graph in the working directory as `<agent_name>.html`, with each `/` in the name replaced by `__`, such as
+`tools__you_search.html`.
 - Automatically opens the generated HTML file in the Chrome browser.
 
 ---

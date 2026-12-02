@@ -17,12 +17,15 @@
 Tests for the graph that agent_network_html_generator draws for an agent network.
 """
 
+import os
+from tempfile import TemporaryDirectory
 from typing import Any
 from unittest import TestCase
 from unittest.mock import patch
 
 from pyvis.network import Network
 
+from neuro_san_studio.coded_tools.agent_network_html_generator import AgentNetworkHtmlGenerator
 from neuro_san_studio.coded_tools.agent_network_html_generator import generate_html
 
 
@@ -111,3 +114,43 @@ class TestAgentNetworkHtmlGenerator(TestCase):
         caller_level: int = net.get_node("second").get("level")
         self.assertEqual(caller_level + 1, net.get_node("/other_network").get("level"))
         self.assertIn(("second", "/other_network"), self.edges_of(net))
+
+    def test_get_html_file_name_puts_folders_in_the_file_name(self) -> None:
+        """
+        Each "/" in a network name becomes "__", and a leading or trailing "/" is dropped.
+        """
+        cases: list[tuple[str, str]] = [
+            ("my_network", "my_network.html"),
+            ("tools/you_search", "tools__you_search.html"),
+            ("generated/team/my_network", "generated__team__my_network.html"),
+            ("/tools/you_search", "tools__you_search.html"),
+        ]
+        for agent_name, expected in cases:
+            with self.subTest(agent_name=agent_name):
+                self.assertEqual(expected, AgentNetworkHtmlGenerator.get_html_file_name(agent_name))
+
+    def test_invoke_saves_and_opens_a_subfolder_network_as_one_file(self) -> None:
+        """
+        A network in a registries subfolder is saved, opened and reported under the same flat file name.
+        """
+        start_dir: str = os.getcwd()
+        with TemporaryDirectory() as work_dir:
+            os.makedirs(os.path.join(work_dir, "registries", "tools"))
+            hocon_path: str = os.path.join(work_dir, "registries", "tools", "my_network.hocon")
+            with open(hocon_path, "w", encoding="utf-8") as hocon_file:
+                hocon_file.write('{"tools": [{"name": "front_man", "tools": ["/other_network"]}]}')
+
+            # invoke reads the registries folder from the working directory.
+            os.chdir(work_dir)
+            try:
+                with (
+                    patch.object(Network, "show", autospec=True) as show,
+                    patch("neuro_san_studio.coded_tools.agent_network_html_generator.webbrowser") as browser,
+                ):
+                    result: str = AgentNetworkHtmlGenerator().invoke({"agent_name": "tools/my_network"}, {})
+            finally:
+                os.chdir(start_dir)
+
+        self.assertEqual("tools__my_network.html", show.call_args.args[1])
+        browser.get.return_value.open.assert_called_once_with("tools__my_network.html")
+        self.assertEqual("tools__my_network.html was successfully generated.", result)

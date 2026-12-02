@@ -89,13 +89,28 @@ class AgentNetworkHtmlGenerator(CodedTool):
         generate_html(agent_name, network_dict)
 
         # Open it on chrome
-        webbrowser.get("open -a 'Google Chrome' %s").open(f"{agent_name}.html")
+        html_file: str = self.get_html_file_name(agent_name)
+        webbrowser.get("open -a 'Google Chrome' %s").open(html_file)
 
-        return f"{agent_name}.html was successfully generated."
+        return f"{html_file} was successfully generated."
 
     async def async_invoke(self, args: Dict[str, Any], sly_data: Dict[str, Any]) -> str:
         """Run invoke asynchronously."""
         return await asyncio.to_thread(self.invoke, args, sly_data)
+
+    @staticmethod
+    def get_html_file_name(agent_name: str) -> str:
+        """
+        Get the name of the HTML file that a network's graph is saved as in the working directory.
+
+        A network in a registries subfolder, such as "tools/you_search", would need that folder in the
+        working directory. So each "/" becomes "__" instead, which gives "tools__you_search.html".
+
+        :param agent_name: The network's name, relative to the registries folder
+        :return: The file name, with no folder in it
+        """
+        # One network calls another by its name with a leading "/", so a caller may pass the name that way
+        return agent_name.strip("/").replace("/", "__") + ".html"
 
     @staticmethod
     def add_external_nodes(
@@ -253,4 +268,4 @@ def generate_html(agent_name: str, network_dict: Dict[str, Any]):
             net.add_edge(node_name, tool)
 
     # Show the graph
-    net.show(f"{agent_name}.html", notebook=False)
+    net.show(AgentNetworkHtmlGenerator.get_html_file_name(agent_name), notebook=False)
