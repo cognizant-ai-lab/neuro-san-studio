@@ -22,6 +22,7 @@ from typing import List
 
 from neuro_san.interfaces.coded_tool import CodedTool
 
+from neuro_san_studio.coded_tools.agent_network_html_generator import AgentNetworkHtmlGenerator
 from neuro_san_studio.coded_tools.gmail_attachment import GmailAttachment
 
 
@@ -87,7 +88,8 @@ class SendGmailHoconHtml(CodedTool):
             if not agent_name:
                 return "Error: No valid attachments file path found and no agent_name provided in the sly data."
             hocon_file = f"registries/{agent_name}.hocon"
-            html_file = f"{agent_name}.html"
+            # Use the generator's file name, which puts a subfolder network's folder into the name
+            html_file = AgentNetworkHtmlGenerator.get_html_file_name(agent_name)
             attachment_paths = [path for path in [hocon_file, html_file] if os.path.isfile(path)]
 
         # Send the email
