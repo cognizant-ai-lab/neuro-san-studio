@@ -59,6 +59,14 @@ except ImportError:
     HAS_OPENAI = False
 
 
+class KeyLength(Enum):
+    """Length requirements for API keys."""
+
+    MINIMUM = 20
+    AWS_ACCESS_KEY_ID = 20
+    AWS_SECRET_ACCESS_KEY = 40
+
+
 class ValidationStatus(Enum):
     """Status of environment variable validation."""
 
@@ -104,46 +112,46 @@ class EnvValidator:
 
     KEY_FORMAT_VALIDATORS: dict[str, Callable[[str], tuple[bool, str]]] = {
         "OPENAI_API_KEY": lambda v: (
-            (v.startswith("sk-") and len(v) >= 20),
-            "OpenAI keys should start with 'sk-' and be at least 20 characters",
+            (v.startswith("sk-") and len(v) >= KeyLength.MINIMUM.value),
+            f"OpenAI keys should start with 'sk-' and be at least {KeyLength.MINIMUM.value} characters",
         ),
         "ANTHROPIC_API_KEY": lambda v: (
-            (v.startswith("sk-ant-") and len(v) >= 20),
-            "Anthropic keys should start with 'sk-ant-' and be at least 20 characters",
+            (v.startswith("sk-ant-") and len(v) >= KeyLength.MINIMUM.value),
+            f"Anthropic keys should start with 'sk-ant-' and be at least {KeyLength.MINIMUM.value} characters",
         ),
         "GOOGLE_API_KEY": lambda v: (
-            re.fullmatch(r"[A-Za-z0-9_-]{20,}", v) is not None,
-            "Google API keys should contain at least 20 ASCII letters, digits, hyphens, or underscores",
+            re.fullmatch(rf"[A-Za-z0-9_-]{{{KeyLength.MINIMUM.value},}}", v) is not None,
+            f"Google API keys should contain at least {KeyLength.MINIMUM.value} ASCII letters, digits, hyphens, or underscores",
         ),
         "AWS_ACCESS_KEY_ID": lambda v: (
-            (v.startswith("AKIA") and len(v) == 20),
-            "AWS Access Key IDs should start with 'AKIA' and be exactly 20 characters",
+            (v.startswith("AKIA") and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
+            f"AWS Access Key IDs should start with 'AKIA' and be exactly {KeyLength.AWS_ACCESS_KEY_ID.value} characters",
         ),
         "AWS_SECRET_ACCESS_KEY": lambda v: (
-            (len(v) == 40),
-            "AWS Secret Access Keys should be exactly 40 characters",
+            (len(v) == KeyLength.AWS_SECRET_ACCESS_KEY.value),
+            f"AWS Secret Access Keys should be exactly {KeyLength.AWS_SECRET_ACCESS_KEY.value} characters",
         ),
         "AZURE_OPENAI_API_KEY": lambda v: (
-            (len(v) >= 20),
-            "Azure OpenAI keys should be at least 20 characters",
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"Azure OpenAI keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
         "BRAVE_API_KEY": lambda v: (
-            (len(v) >= 20),
-            "Brave API keys should be at least 20 characters",
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"Brave API keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
         # Length only, not an "fc-" prefix check: a self-hosted Firecrawl instance issues keys
         # that do not carry the hosted service's prefix.
         "FIRECRAWL_API_KEY": lambda v: (
-            (len(v) >= 20),
-            "Firecrawl API keys should be at least 20 characters",
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"Firecrawl API keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
         "FXMACRODATA_API_KEY": lambda v: (
-            (len(v) >= 20),
-            "FXMacroData API keys should be at least 20 characters",
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"FXMacroData API keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
         "SERPLY_API_KEY": lambda v: (
-            (len(v) >= 20),
-            "Serply API keys should be at least 20 characters",
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"Serply API keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
     }
 
