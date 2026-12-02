@@ -62,6 +62,9 @@ class TestVisualQuestionAnswering(TestCase):
         tool = VisualQuestionAnswering()
         args: dict[str, Any] = {"query": "What is in this picture?", "timeout_sec": 5}
         timeout = subprocess.TimeoutExpired(cmd="predict.py", timeout=5)
+        # Replace subprocess.run inside the vqa module for the duration of the with block.
+        # side_effect=timeout makes the call raise TimeoutExpired, as a model that runs too long would,
+        # and "as run" keeps the mock so we can check the timeout it was called with.
         with patch("coded_tools.tools.visual_question_answering.vqa.subprocess.run", side_effect=timeout) as run:
             result = asyncio.run(tool.async_invoke(args, {"file_path": "picture.jpg"}))
         self.assertEqual(result, "Query timed out after 5 seconds")
