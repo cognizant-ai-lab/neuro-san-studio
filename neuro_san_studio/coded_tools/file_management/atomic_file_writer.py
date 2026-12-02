@@ -69,9 +69,11 @@ class AtomicFileWriter:
 
         tmp_path: Path | None = None
         try:
-            # O_EXCL refuses a temp name that already exists, so the content can only land in a new file.
-            # O_BINARY exists only on Windows; without it Windows writes each "\n" as "\r\n".
-            tmp_path = file_path.parent / f".{file_path.name}.{uuid4().hex}.tmp"
+            # The temp name does not include the target's name, so a long target name cannot push it past the
+            # filesystem's name length limit. O_EXCL refuses a temp name that already exists, so the content
+            # can only land in a new file. O_BINARY exists only on Windows; without it Windows writes each
+            # "\n" as "\r\n".
+            tmp_path = file_path.parent / f".{uuid4().hex}.tmp"
             flags: int = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
             fd: int = os.open(tmp_path, flags, create_mode)
             with os.fdopen(fd, "wb") as handle:

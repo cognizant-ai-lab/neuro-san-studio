@@ -151,6 +151,17 @@ class TestAtomicFileWriter(TestCase):
         self._write(path, content, False)
         self.assertEqual(path.read_bytes(), content)
 
+    def test_write_long_target_name_succeeds(self) -> None:
+        """
+        Tests that a target whose name is close to the 255-byte name limit is written, which fails when the
+        temp name repeats the target's name.
+        """
+        path: Path = self.tmp_root / ("a" * 240)
+        created: bool = self._write(path, b"x", False)
+        self.assertTrue(created)
+        self.assertEqual(path.read_bytes(), b"x")
+        self.assertEqual(os.listdir(self.tmp_root), [path.name])
+
     def test_write_overwrite_replaces_existing_file(self) -> None:
         """
         Tests that overwrite=True replaces an existing file and reports it as not created.
