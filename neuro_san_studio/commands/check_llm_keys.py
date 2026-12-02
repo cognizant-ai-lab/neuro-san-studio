@@ -121,11 +121,13 @@ class EnvValidator:
         ),
         "GOOGLE_API_KEY": lambda v: (
             re.fullmatch(rf"[A-Za-z0-9_-]{{{KeyLength.MINIMUM.value},}}", v) is not None,
-            f"Google API keys should contain at least {KeyLength.MINIMUM.value} ASCII letters, digits, hyphens, or underscores",
+            f"Google API keys should contain at least {KeyLength.MINIMUM.value} "
+            "ASCII letters, digits, hyphens, or underscores",
         ),
         "AWS_ACCESS_KEY_ID": lambda v: (
             (v.startswith("AKIA") and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
-            f"AWS Access Key IDs should start with 'AKIA' and be exactly {KeyLength.AWS_ACCESS_KEY_ID.value} characters",
+            "AWS Access Key IDs should start with 'AKIA' "
+            f"and be exactly {KeyLength.AWS_ACCESS_KEY_ID.value} characters",
         ),
         "AWS_SECRET_ACCESS_KEY": lambda v: (
             (len(v) == KeyLength.AWS_SECRET_ACCESS_KEY.value),
