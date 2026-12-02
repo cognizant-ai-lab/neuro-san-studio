@@ -39,17 +39,26 @@ class AtomicFileWriter:
     """
 
     @staticmethod
-    def write(file_path: Path, content: bytes, overwrite: bool, set_metadata: Callable[[Path], None]) -> bool:
+    def write(
+        file_path: Path,
+        content: bytes,
+        overwrite: bool,
+        set_metadata: Callable[[Path], None],
+        create_mode: int = 0o666,
+    ) -> bool:
         """
         Write content to file_path through a temp file and an atomic install.
 
-        The temp file starts with mode 0o666 filtered by the umask, as a plain open() would create it.
+        The temp file starts with create_mode filtered by the umask. The default 0o666 matches a plain
+        open(). A caller writing private content passes 0o600, so the content is never readable by others
+        before set_metadata sets the final mode.
 
         :param file_path: The resolved path to write. Its parent directory must exist.
         :param content: The bytes to write.
         :param overwrite: True to replace an existing file, False to fail when one exists.
         :param set_metadata: Called with the temp file's path after the content is written and before the
                 install, so the caller can set the new file's mode and times.
+        :param create_mode: The permission bits the temp file is created with, before the umask applies.
         :return: True when file_path did not exist before the write.
         :raises ValueError: path_not_allowed when the parent directory no longer resolves to itself,
                 file_already_exists when the target exists and overwrite is False, or write_error on a
@@ -64,7 +73,7 @@ class AtomicFileWriter:
             # O_BINARY exists only on Windows; without it Windows writes each "\n" as "\r\n".
             tmp_path = file_path.parent / f".{file_path.name}.{uuid4().hex}.tmp"
             flags: int = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-            fd: int = os.open(tmp_path, flags, 0o666)
+            fd: int = os.open(tmp_path, flags, create_mode)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(content)
             set_metadata(tmp_path)

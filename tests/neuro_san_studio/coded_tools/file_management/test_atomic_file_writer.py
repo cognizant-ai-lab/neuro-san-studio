@@ -84,6 +84,37 @@ class TestAtomicFileWriter(TestCase):
         os.chmod(tmp_path, mode)
 
     @staticmethod
+    def _record_mode(modes: list[int], tmp_path: Path) -> None:
+        """
+        Record the temp file's permission bits as the callback sees them.
+
+        :param modes: The list that collects the modes.
+        :param tmp_path: The temp path the writer passed to the callback.
+        """
+        modes.append(stat_module.S_IMODE(tmp_path.stat().st_mode))
+
+    def _temp_mode(self, create_mode: int | None) -> int:
+        """
+        Write a file under umask 022 and return the temp file's mode when the callback runs.
+
+        :param create_mode: The create_mode to pass, or None to use the writer's default.
+        :return: The temp file's permission bits after the content was written.
+        """
+        modes: list[int] = []
+        record_mode: partial = partial(self._record_mode, modes)
+        path: Path = self.tmp_root / "mode.txt"
+        old_umask: int = os.umask(0o022)
+        try:
+            if create_mode is None:
+                AtomicFileWriter.write(path, b"x", False, record_mode)
+            else:
+                AtomicFileWriter.write(path, b"x", False, record_mode, create_mode)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(len(modes), 1)
+        return modes[0]
+
+    @staticmethod
     def _fail_metadata(tmp_path: Path) -> None:
         """
         Fail the way a refused chmod() would.
@@ -155,6 +186,19 @@ class TestAtomicFileWriter(TestCase):
         finally:
             os.umask(old_umask)
         self.assertEqual(stat_module.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_write_default_create_mode_follows_umask(self) -> None:
+        """
+        Tests that by default the temp file gets 0o666 filtered by the umask, as a plain open() would.
+        """
+        self.assertEqual(self._temp_mode(None), 0o644)
+
+    def test_write_private_create_mode_keeps_content_private(self) -> None:
+        """
+        Tests that create_mode 0o600 makes the temp file private while it holds the content, before the
+        callback sets the final mode.
+        """
+        self.assertEqual(self._temp_mode(0o600), 0o600)
 
     def test_write_callback_failure_raises_write_error_and_cleans_up(self) -> None:
         """

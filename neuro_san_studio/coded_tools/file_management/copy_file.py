@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import asyncio
+import errno
 import os
 import stat as stat_module
 from datetime import datetime
@@ -29,10 +30,26 @@ from neuro_san.interfaces.coded_tool import CodedTool
 
 from neuro_san_studio.coded_tools.file_management.atomic_file_writer import AtomicFileWriter
 from neuro_san_studio.coded_tools.file_management.path_access import PathAccess
+from neuro_san_studio.coded_tools.file_management.path_not_allowed_error import PathNotAllowedError
 from neuro_san_studio.coded_tools.file_management.read_file import MAX_FILE_BYTES
 from neuro_san_studio.coded_tools.file_management.sly_data_history import SlyDataHistory
 
 COPY_FILE_HISTORY_KEY: str = "copy_file_history"  # sly_data key for the list of copy destinations
+
+# Flags for opening the source: never follow a symlink at the file itself, never block on a pipe that was
+# swapped in, keep the bytes exact on Windows, and keep the descriptor out of child processes. A flag the
+# platform lacks counts as 0; the checks after the open still apply there.
+_OPEN_SOURCE_FLAGS: int = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_BINARY", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
+
+# The temp file is created private, because the source may be private and its own mode is set only after
+# the content is written.
+_PRIVATE_CREATE_MODE: int = 0o600
 
 
 class CopyFile(CodedTool):
@@ -51,8 +68,8 @@ class CopyFile(CodedTool):
 
     Errors are raised as ValueError with one of these message prefixes:
         invalid_input          – a path, the overwrite flag or an operator list is missing or invalid.
-        path_not_allowed       – a path fails the allow or block lists, or the destination's directory
-                                 changed between the check and the write.
+        path_not_allowed       – a path fails the allow or block lists, or the source or the destination's
+                                 directory changed between the check and the copy.
         path_not_found         – the source does not exist.
         is_a_directory         – the source or the destination is a directory.
         not_a_regular_file     – the source is a pipe, socket or device.
@@ -119,7 +136,7 @@ class CopyFile(CodedTool):
         :param destination: The resolved destination path.
         :param overwrite: True when an existing destination may be replaced.
         :return: The number of bytes copied, and True when an existing file was replaced.
-        :raises ValueError: file_too_large, read_error, or an error that AtomicFileWriter.write raises.
+        :raises ValueError: An error that _copy raises.
         """
         logger: Logger = getLogger(self.__class__.__name__)
         logger.info("CopyFile: copying %s to %s", source, destination)
@@ -231,29 +248,41 @@ class CopyFile(CodedTool):
         :param destination: The resolved destination path.
         :param overwrite: True when an existing destination may be replaced.
         :return: The number of bytes copied, and True when an existing file was replaced.
-        :raises ValueError: file_too_large, read_error, or an error that AtomicFileWriter.write raises.
+        :raises ValueError: An error that _read_source or AtomicFileWriter.write raises.
         """
         content, source_status = self._read_source(source)
         created: bool = AtomicFileWriter.write(
-            destination, content, overwrite, partial(self._copy_metadata, source_status)
+            destination, content, overwrite, partial(self._copy_metadata, source_status), _PRIVATE_CREATE_MODE
         )
         return len(content), not created
 
     def _read_source(self, source: Path) -> tuple[bytes, os.stat_result]:
         """
-        Read the source's metadata and bytes.
+        Open the source, check that it is still the file the access check approved, and read it.
 
         At most MAX_FILE_BYTES + 1 bytes are read, so a file that grew after the size check is refused
         instead of being loaded whole.
 
         :param source: The resolved source path.
-        :return: The source's content and its stat result.
-        :raises ValueError: file_too_large or read_error.
+        :return: The source's content and the opened file's stat result.
+        :raises PathNotAllowedError: path_not_allowed when the source changed after the access check.
+        :raises ValueError: not_a_regular_file, file_too_large or read_error.
         """
         try:
-            # Opening a file can update its access time (relatime), so take the metadata first, as cp -p does.
-            source_status: os.stat_result = source.stat()
-            with open(source, "rb") as handle:
+            fd: int = os.open(source, _OPEN_SOURCE_FLAGS)
+        except PermissionError as exc:
+            raise ValueError(f"read_error: Permission denied reading '{source}'.") from exc
+        except OSError as exc:
+            # With O_NOFOLLOW, open() fails with ELOOP when the file itself was swapped for a symlink.
+            if exc.errno == errno.ELOOP:
+                raise self._source_changed_error(source) from exc
+            raise ValueError(f"read_error: Could not read '{source}': {exc}") from exc
+
+        try:
+            with os.fdopen(fd, "rb") as handle:
+                # Reading can update the access time (relatime), so take the metadata first, as cp -p does.
+                source_status: os.stat_result = os.fstat(handle.fileno())
+                self._check_opened_source(source, source_status)
                 content: bytes = handle.read(MAX_FILE_BYTES + 1)
         except PermissionError as exc:
             raise ValueError(f"read_error: Permission denied reading '{source}'.") from exc
@@ -263,6 +292,46 @@ class CopyFile(CodedTool):
         if len(content) > MAX_FILE_BYTES:
             raise ValueError(f"file_too_large: Source '{source}' exceeds the {MAX_FILE_BYTES}-byte limit.")
         return content, source_status
+
+    def _check_opened_source(self, source: Path, opened_status: os.stat_result) -> None:
+        """
+        Refuse an opened source that is not a regular file, or that the source path no longer leads to.
+
+        The access check approved the source path, but the open walked that path again. Resolving it after
+        the open catches a directory on the way that was swapped for a symlink. Comparing device and inode
+        numbers catches a path that now names a different file than the one opened. This narrows the window
+        between the check and the read to the few system calls in between.
+
+        :param source: The resolved source path.
+        :param opened_status: The stat result of the opened file.
+        :raises PathNotAllowedError: path_not_allowed when the path no longer leads to the opened file.
+        :raises ValueError: not_a_regular_file when the opened file is not a regular file, or read_error when
+                the path cannot be checked again.
+        """
+        if not stat_module.S_ISREG(opened_status.st_mode):
+            raise ValueError(
+                f"not_a_regular_file: Source '{source}' is not a regular file (for example a pipe, socket or "
+                "device), so it cannot be copied. Choose a regular file as 'source_path'."
+            )
+        try:
+            current_path: Path = source.resolve(strict=True)
+            current_status: os.stat_result = source.lstat()
+        except OSError as exc:
+            raise ValueError(f"read_error: Could not check source '{source}' again: {exc}") from exc
+        if current_path != source or not os.path.samestat(current_status, opened_status):
+            raise self._source_changed_error(source)
+
+    @staticmethod
+    def _source_changed_error(source: Path) -> PathNotAllowedError:
+        """
+        Build the error for a source that changed between the access check and the read.
+
+        :param source: The resolved source path.
+        :return: The path_not_allowed error to raise.
+        """
+        return PathNotAllowedError(
+            f"path_not_allowed: Source '{source}' changed after the access check; refusing to copy it."
+        )
 
     @staticmethod
     def _copy_metadata(source_status: os.stat_result, tmp_path: Path) -> None:

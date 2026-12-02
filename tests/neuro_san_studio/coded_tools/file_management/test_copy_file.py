@@ -20,6 +20,7 @@ import stat as stat_module
 import tempfile
 import time
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest import TestCase
@@ -28,6 +29,7 @@ from unittest.mock import patch
 
 from neuro_san_studio.coded_tools.file_management.copy_file import COPY_FILE_HISTORY_KEY
 from neuro_san_studio.coded_tools.file_management.copy_file import CopyFile
+from neuro_san_studio.coded_tools.file_management.path_not_allowed_error import PathNotAllowedError
 
 
 # One consolidated TestCase per source module means many test methods by design.
@@ -120,6 +122,28 @@ class TestCopyFile(TestCase):  # pylint: disable=too-many-public-methods
         :return: The permission bits.
         """
         return stat_module.S_IMODE(path.stat().st_mode)
+
+    @staticmethod
+    def _record_temp_mode(modes: list[int], source_status: os.stat_result, tmp_path: Path) -> None:
+        """
+        Stand in for _copy_metadata and record the temp file's mode at the moment it holds the content.
+
+        :param modes: The list that collects the modes.
+        :param source_status: The source's stat result, which _copy passes and this stand-in ignores.
+        :param tmp_path: The temp file the writer passed.
+        """
+        del source_status  # only the temp file's mode matters here
+        modes.append(stat_module.S_IMODE(tmp_path.stat().st_mode))
+
+    def _assert_source_changed(self, source: Path) -> None:
+        """
+        Assert that _read_source refuses the source as changed after the access check.
+
+        :param source: The resolved source path.
+        """
+        with self.assertRaises(PathNotAllowedError) as context:
+            self.tool._read_source(source)  # pylint: disable=protected-access
+        self.assertTrue(str(context.exception).startswith("path_not_allowed:"), str(context.exception))
 
     # ----------------------------------------------------------- async_invoke
 
@@ -445,7 +469,62 @@ class TestCopyFile(TestCase):  # pylint: disable=too-many-public-methods
                 self.tool._read_source(source)  # pylint: disable=protected-access
         self.assertTrue(str(context.exception).startswith("file_too_large:"))
 
+    def test_read_source_swapped_for_symlink_refused(self) -> None:
+        """
+        Tests that a source replaced by a symlink after the access check is refused, not followed.
+        """
+        outside: Path = self._make_file("outside.txt", b"secret")
+        source: Path = self.tmp_root / "source.txt"
+        source.symlink_to(outside)
+        self._assert_source_changed(source)
+
+    def test_read_source_swapped_parent_refused(self) -> None:
+        """
+        Tests that a source whose directory was replaced by a symlink after the access check is refused.
+        """
+        (self.tmp_root / "outside").mkdir()
+        self._make_file("outside/source.txt", b"secret")
+        (self.tmp_root / "sub").symlink_to(self.tmp_root / "outside")
+        self._assert_source_changed(self.tmp_root / "sub" / "source.txt")
+
+    def test_check_opened_source_other_file_refused(self) -> None:
+        """
+        Tests that a source path that now names a different file than the one opened is refused.
+        """
+        source: Path = self._make_file("source.txt", b"approved")
+        other: Path = self._make_file("other.txt", b"opened")
+        with self.assertRaises(PathNotAllowedError):
+            self.tool._check_opened_source(source, other.stat())  # pylint: disable=protected-access
+
+    @skipUnless(hasattr(os, "mkfifo"), "named pipes need os.mkfifo")
+    def test_read_source_named_pipe_refused_without_blocking(self) -> None:
+        """
+        Tests that a named pipe swapped in for the source is refused as not_a_regular_file instead of
+        blocking the open while it waits for a writer.
+        """
+        pipe: Path = self.tmp_root / "pipe"
+        os.mkfifo(pipe)
+        with self.assertRaises(ValueError) as context:
+            self.tool._read_source(pipe)  # pylint: disable=protected-access
+        self.assertTrue(str(context.exception).startswith("not_a_regular_file:"))
+
     # ------------------------------------------------------------------ _copy
+
+    def test_copy_stages_private_source_privately(self) -> None:
+        """
+        Tests that the temp file holding a private source's bytes is readable only by its owner, even under
+        umask 022, until the source's own mode is applied.
+        """
+        source: Path = self._make_file("secret.txt", b"secret")
+        os.chmod(source, 0o600)
+        modes: list[int] = []
+        old_umask: int = os.umask(0o022)
+        try:
+            with patch.object(CopyFile, "_copy_metadata", side_effect=partial(self._record_temp_mode, modes)):
+                self.tool._copy(source, self.tmp_root / "copy.txt", False)  # pylint: disable=protected-access
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(modes, [0o600])
 
     def test_copy_keeps_file_that_appeared_after_precheck(self) -> None:
         """
