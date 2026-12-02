@@ -97,6 +97,49 @@ class AgentNetworkHtmlGenerator(CodedTool):
         """Run invoke asynchronously."""
         return await asyncio.to_thread(self.invoke, args, sly_data)
 
+    @staticmethod
+    def add_external_nodes(
+        net: Network, agents: list[dict[str, Any]], defined_names: set[str], node_levels: dict[str, int]
+    ) -> None:
+        """
+        Add a gray node for each tools entry that the network does not define.
+
+        Such an entry names another network ("/name") or an MCP server URL. pyvis only draws an edge
+        between two existing nodes, so each entry needs a node of its own.
+
+        :param net: The graph to add the nodes to
+        :param agents: The agents the network defines
+        :param defined_names: The names of those agents
+        :param node_levels: The hierarchy level of each name the level search reached
+        """
+        external_names: set[str] = set()
+        for agent in agents:
+            for tool_name in agent.get("tools", []):
+                if tool_name in defined_names or tool_name in external_names:
+                    continue
+                external_names.add(tool_name)
+
+                level: int | None = node_levels.get(tool_name)
+                if level is None:
+                    # The level search starts at the roots, so it misses an entry called only from a network
+                    # with no root. Place it one level below its caller instead.
+                    level = node_levels.get(agent.get("name")) + 1
+
+                net.add_node(
+                    tool_name,
+                    label=tool_name,
+                    color="#808080",  # Gray for anything defined outside this network
+                    shape="box",
+                    # A fixed width wraps a long URL instead of running into the next box.
+                    widthConstraint={
+                        "minimum": 180,
+                        "maximum": 180,
+                    },
+                    heightConstraint={"minimum": 80},
+                    title=f"{tool_name}\nDefined outside this network",
+                    level=level,
+                )
+
 
 def generate_html(agent_name: str, network_dict: Dict[str, Any]):
     """
@@ -198,6 +241,9 @@ def generate_html(agent_name: str, network_dict: Dict[str, Any]):
             title=tooltip,
             level=level,  # Explicitly set calculated hierarchy level
         )
+
+    # Edges can only join existing nodes, so first add a node for each tool defined outside the network
+    AgentNetworkHtmlGenerator.add_external_nodes(net, tools, all_tools, node_levels)
 
     # Add edges
     for node in [n for n in network_dict.get("tools", []) if "tools" in n]:
