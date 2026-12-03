@@ -98,4 +98,4 @@ class TestAdversarialAttacks:
 
         recorded: dict[str, Any] = next(node for node in graph.nodes if node.get("hash") == call)
         assert recorded.get("data").get("args").get("start_date") == "2026-12-03"
-        assert graph.intact()
+        assert graph.chain_intact()

@@ -14,6 +14,7 @@
 #
 # END COPYRIGHT
 
+import pytest
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 
 
@@ -53,31 +54,37 @@ class TestProvenanceGraph:
     def test_untouched_graph_is_intact(self) -> None:
         """No tampering: intact, with and without the anchor."""
         graph = self.one_verified_call()
-        assert graph.intact()
+        assert graph.chain_intact()
         assert graph.intact(anchor=graph.head())
 
     def test_edited_value_is_detected(self) -> None:
         """Flipping a recorded verdict changes the node, so its hash no longer matches."""
         graph = self.one_verified_call()
         graph.nodes[5]["data"]["verdict"] = "not_verified"
-        assert not graph.intact()
+        assert not graph.chain_intact()
 
     def test_added_space_is_detected(self) -> None:
         """Even one added space in a recorded value changes the hash: the encoding never cleans values."""
         graph = self.one_verified_call()
         graph.nodes[3]["data"]["args"]["start_date"] = "2026-12-03 "
-        assert not graph.intact()
+        assert not graph.chain_intact()
 
     def test_deleted_middle_node_is_detected(self) -> None:
         """The node after the gap still names the deleted node as its prev."""
         graph = self.one_verified_call()
         del graph.nodes[4]
-        assert not graph.intact()
+        assert not graph.chain_intact()
 
     def test_deleted_newest_node_needs_the_anchor(self) -> None:
         """Nothing comes after the newest node, so deleting it breaks no link; only the anchor reveals it."""
         graph = self.one_verified_call()
         anchor = graph.head()
         del graph.nodes[-1]
-        assert graph.intact()
+        assert graph.chain_intact()
         assert not graph.intact(anchor=anchor)
+
+    def test_intact_requires_an_anchor(self) -> None:
+        """Without an anchor, intact() raises instead of quietly checking the chain alone."""
+        graph = self.one_verified_call()
+        with pytest.raises(ValueError):
+            graph.intact(anchor=None)

@@ -38,9 +38,9 @@ class ProvenanceGraph:
     heads maps each branch ("E-1042", "E-1042/ScheduleLeaveAPI") to its newest node. Heads are a shortcut, not
     evidence: they are not hashed and can be recomputed from the nodes.
 
-    intact() detects an edited, removed or reordered node. It cannot detect removing the newest nodes, appending
+    chain_intact() detects an edited, removed or reordered node. It cannot detect removing the newest nodes, appending
     forged ones, or rewriting the tail with every later hash recomputed; those need the head() recorded somewhere else
-    when the session ends (the anchor), passed to intact().
+    (the anchor). intact(anchor) checks both, and requires the anchor, so a missing one cannot quietly skip the check.
     Only code adds nodes; there is no update or delete. One graph per process and session: the harness calls reset()
     when a session starts.
     """
@@ -111,13 +111,28 @@ class ProvenanceGraph:
         # ...then list the tool calls that are not in that set.
         return [n.get("hash") for n in self.nodes if n.get("kind") == "tool_call" and n.get("hash") not in checked]
 
-    def intact(self, anchor: str | None = None) -> bool:
+    def intact(self, anchor: str) -> bool:
         """
-        Recompute every hash and follow every link.
+        The whole check: chain_intact(), and the graph still ends exactly at the anchor.
 
-        :param anchor: The head() recorded outside the graph when the session ended, if there is one.
-        :return: False if a hash does not match its node, a prev does not name the node before it, a parent is not
-            an earlier node, or the graph no longer ends at the anchor.
+        :param anchor: The head() recorded outside the graph (AnchorLog.latest). Required: when there is none, the
+            caller reports that the record cannot be confirmed. Skipping the anchor check instead would let anyone who
+            deletes the anchor log pass off a rewritten tail as intact.
+        :raises ValueError: If anchor is None.
+        """
+        if anchor is None:
+            raise ValueError(
+                "No anchor: the record's end cannot be confirmed. Report it instead of skipping the check."
+            )
+        return self.chain_intact() and self.head() == anchor
+
+    def chain_intact(self) -> bool:
+        """
+        Recompute every hash and follow every link, without the anchor. On its own this cannot catch the newest nodes
+        being cut or the tail rewritten with every later hash recomputed; intact(anchor) can.
+
+        :return: False if a hash does not match its node, a prev does not name the node before it, or a parent is not
+            an earlier node.
         """
         seen: set[str] = set()  # hashes of the nodes checked so far
         prev: str | None = None  # hash of the node just before the current one (none before the first)
@@ -131,8 +146,7 @@ class ProvenanceGraph:
                 return False
             prev = node.get("hash")
             seen.add(prev)
-        # With an anchor: the graph must still end exactly at the hash recorded outside it.
-        return anchor is None or prev == anchor
+        return True
 
     def save(self, path: Path) -> None:
         """Write the head, branch heads and nodes as JSON."""
