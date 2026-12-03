@@ -76,35 +76,42 @@ class HrDatabase:
             return [dict(row) for row in rows]
 
     @classmethod
-    def overlapping_requests(cls, rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    def overlapping_requests(cls, this_call: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
         """
-        Read-only: bookings the same employee already had, made by other calls, whose dates overlap a row this call
-        wrote.
+        Read-only: searches the whole pto_requests table for bookings the same employee already had, made before
+        this call, whose dates overlap a booking this call wrote.
 
         Two date ranges overlap when each starts on or before the day the other ends. Dates are YYYY-MM-DD text,
         which sorts like the dates themselves, so SQLite compares them directly. Only rows written before this
         call's first row count, so an earlier booking is never flagged because of a later one.
 
-        :param rows: The rows this call wrote (from requests_with_key).
+        :param this_call: The rows this call wrote (from requests_with_key). They give the employee, the dates and the
+            cut-off to search with; the results come from the whole table.
         :param key: This call's key; its own rows are never counted as overlapping themselves.
         :return: Each overlapping booking once, oldest first. Empty if this call wrote nothing.
         """
-        if not rows:
+        if not this_call:
             return []
-        first: int = min(row.get("request_id") for row in rows)
-        found: dict[int, dict[str, Any]] = {}
+        # The oldest of this call's own rows (it has two under the duplicate fault): anything older is an earlier call.
+        first: int = min(row.get("request_id") for row in this_call)
+        # One search per distinct booking. A call's rows are normally identical (one row, or the same row twice under
+        # the duplicate fault), so this is usually a single search.
+        bookings: set[tuple[str, str, str]] = {
+            (row.get("employee_id"), row.get("start_date"), row.get("end_date")) for row in this_call
+        }
+        earlier: dict[int, dict[str, Any]] = {}  # request_id -> booking, so a booking two searches find counts once
         with closing(sqlite3.connect(f"file:{cls.PATH}?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
-            for row in rows:
-                others = db.execute(
-                    "SELECT * FROM pto_requests"
+            for employee_id, start_date, end_date in sorted(bookings):
+                matches = db.execute(
+                    "SELECT * FROM pto_requests"  # the whole table, not just this call's rows
                     " WHERE employee_id = ?"
-                    " AND idempotency_key != ?"  # not this call's own rows
-                    " AND request_id < ?"  # written before this call
+                    " AND request_id < ?"  # written before this call, so never one of its own rows...
+                    " AND idempotency_key != ?"  # ...which this guarantees too; kept as a second guard
                     " AND start_date <= ?"  # the other booking starts before this one ends...
                     " AND end_date >= ?",  # ...and ends after this one starts
-                    (row.get("employee_id"), key, first, row.get("end_date"), row.get("start_date")),
+                    (employee_id, first, key, end_date, start_date),
                 )
-                for other in map(dict, others):  # sqlite3.Row has no .get(), so make each a dict first
-                    found[other.get("request_id")] = other
-        return [found.get(request_id) for request_id in sorted(found)]
+                for match in map(dict, matches):  # sqlite3.Row has no .get(), so make each a dict first
+                    earlier[match.get("request_id")] = match
+        return [earlier.get(request_id) for request_id in sorted(earlier)]
