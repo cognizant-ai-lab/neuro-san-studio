@@ -159,6 +159,21 @@ class TestValidateTier2:
         result = EnvValidator().validate_tier2("AWS_ACCESS_KEY_ID")
         assert result.status == ValidationStatus.VALID
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("ASIA" + "A" * 16, ValidationStatus.VALID),
+            ("ASIA" + "A" * 15, ValidationStatus.INVALID_FORMAT),
+            ("AROA" + "A" * 16, ValidationStatus.INVALID_FORMAT),
+        ],
+    )
+    def test_temporary_access_key_format(
+        self, monkeypatch: MonkeyPatch, value: str, expected: ValidationStatus
+    ) -> None:
+        """Recognize temporary access keys and reject malformed IDs."""
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", value)
+        assert EnvValidator().validate_tier2("AWS_ACCESS_KEY_ID").status == expected
+
 
 class TestHasErrorsAndWarnings:
     """Tests for has_errors and has_warnings flag-routing."""

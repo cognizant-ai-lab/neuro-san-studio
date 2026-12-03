@@ -19,16 +19,16 @@ import os
 import stat as stat_module
 from datetime import datetime
 from datetime import timezone
+from functools import partial
 from logging import Logger
 from logging import getLogger
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from neuro_san.interfaces.coded_tool import CodedTool
 
+from neuro_san_studio.coded_tools.file_management.atomic_file_writer import AtomicFileWriter
 from neuro_san_studio.coded_tools.file_management.path_access import PathAccess
-from neuro_san_studio.coded_tools.file_management.path_not_allowed_error import PathNotAllowedError
 from neuro_san_studio.coded_tools.file_management.sly_data_history import SlyDataHistory
 
 MAX_WRITE_BYTES: int = 10 * 1024 * 1024  # 10 MB hard cap on content written to disk
@@ -256,120 +256,37 @@ class WriteFile(CodedTool):
     # ------------------------------------------------------------------
 
     def _write_atomically(self, file_path: Path, content: bytes, overwrite: bool, create_parents: bool) -> bool:
-        """Write content to file_path via a same-directory temp file + atomic install.
-
-        Atomicity matters here: a direct open()/write() that fails midway (disk full,
-        process kill) would leave a truncated file behind, and a concurrent reader
-        could observe a half-written file. The temp file lives in the target's own
-        directory so the final install never crosses a filesystem boundary.
-
-        The install step enforces the overwrite policy atomically, not just in the
-        earlier precheck: with overwrite=False the temp file is installed via
-        os.link(), which fails with FileExistsError if the target appeared since the
-        precheck — a concurrent write is surfaced as file_already_exists instead of
-        being silently clobbered. With overwrite=True, os.replace() is used.
-
-        Permissions: the temp file is created with mode 0o666 filtered by the
-        process umask (matching a plain open()), so new files get the conventional
-        default instead of mkstemp's private 0o600. When overwriting, the target's
-        existing mode is copied onto the temp file first, so os.replace() does not
-        silently downgrade permissions other consumers rely on.
-
-        Returns True when the target did not previously exist (file was created).
-        Raises write_error on permission / I/O failures.
         """
-        parent: Path = file_path.parent
+        Write content to file_path through AtomicFileWriter, after creating missing parents when asked.
+
+        A new file gets the umask-derived default mode, as a plain open() would give it. An overwrite keeps
+        the replaced file's mode, so the write does not change permissions other users of the file rely on.
+
+        :param file_path: The resolved path to write.
+        :param content: The UTF-8 encoded content.
+        :param overwrite: True to replace an existing file.
+        :param create_parents: True to create missing parent directories first.
+        :return: True when the file did not exist before the write.
+        :raises ValueError: write_error when the parent directories cannot be created, or any error that
+                AtomicFileWriter.write raises.
+        """
         if create_parents:
             try:
-                parent.mkdir(parents=True, exist_ok=True)
+                file_path.parent.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
                 raise ValueError(f"write_error: Could not create parent directories for '{file_path}': {exc}") from exc
+        return AtomicFileWriter.write(file_path, content, overwrite, partial(self._keep_existing_mode, file_path))
 
-        # The access check in the precheck ran against a fully resolved path, but the
-        # syscalls below re-traverse the path string. Re-resolve here, in the same
-        # thread hop as the write, and refuse if a directory component was swapped
-        # (e.g. for a symlink pointing outside the allowed roots) since the check.
-        # This shrinks the check-to-use window from the whole precheck-to-write span
-        # to microseconds; fully closing it needs openat2(RESOLVE_BENEATH), which is
-        # not portably available.
-        try:
-            actual_parent: Path = parent.resolve(strict=True)
-        except OSError as exc:
-            raise ValueError(f"write_error: Could not resolve parent of '{file_path}': {exc}") from exc
-        if actual_parent != parent:
-            raise PathNotAllowedError(
-                f"path_not_allowed: parent of '{file_path}' no longer resolves to the authorized "
-                f"directory (now '{actual_parent}'); refusing to write."
-            )
-
-        # Single stat for both the 'created' flag and the mode to preserve on
-        # overwrite. Best-effort under concurrency; the install step below is what
-        # actually guarantees the no-clobber policy.
-        existing_mode: int | None = None
-        try:
-            existing_mode = stat_module.S_IMODE(file_path.stat().st_mode)
-        except FileNotFoundError:
-            pass
-        except OSError as exc:
-            raise ValueError(f"write_error: Could not stat '{file_path}': {exc}") from exc
-
-        tmp_path: Path | None = None
-        try:
-            # O_EXCL guards against temp-name collisions; mode 0o666 is filtered by
-            # the process umask at creation, unlike tempfile.mkstemp's fixed 0o600.
-            tmp_path = parent / f".{file_path.name}.{uuid4().hex}.tmp"
-            fd: int = os.open(tmp_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(content)
-            if existing_mode is not None:
-                os.chmod(tmp_path, existing_mode)
-            self._install_temp_file(tmp_path, file_path, overwrite)
-            tmp_path = None  # ownership transferred to the target path
-        except PermissionError as exc:
-            raise ValueError(f"write_error: Permission denied writing '{file_path}'.") from exc
-        except OSError as exc:
-            raise ValueError(f"write_error: Could not write '{file_path}': {exc}") from exc
-        finally:
-            # A failed write must not leave the temp file behind.
-            if tmp_path is not None:
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-
-        return existing_mode is None
-
-    def _install_temp_file(self, tmp_path: Path, file_path: Path, overwrite: bool) -> None:
-        """Atomically install the written temp file at the target path.
-
-        overwrite=True uses os.replace(), which clobbers by design. overwrite=False
-        uses os.link(), the atomic create-if-absent primitive: if the target came
-        into existence after the precheck, the link fails with FileExistsError and
-        the caller's file never overwrites it. On filesystems without hard-link
-        support the link raises a different OSError; that fails closed as
-        write_error rather than falling back to a non-atomic existence check +
-        os.replace, which would silently reintroduce the clobber race the flag
-        exists to prevent.
+    @staticmethod
+    def _keep_existing_mode(file_path: Path, tmp_path: Path) -> None:
         """
-        if overwrite:
-            os.replace(tmp_path, file_path)
+        Give the temp file the mode of the file it is about to replace, when there is one.
+
+        :param file_path: The target path, which may not exist yet.
+        :param tmp_path: The temp file that will be installed at file_path.
+        """
+        try:
+            existing_mode: int = stat_module.S_IMODE(file_path.stat().st_mode)
+        except FileNotFoundError:
             return
-        try:
-            os.link(tmp_path, file_path)
-        except FileExistsError as exc:
-            raise ValueError(f"file_already_exists: '{file_path}' already exists and 'overwrite' is False.") from exc
-        except PermissionError:
-            # Not a hard-link-support problem; let the caller map it to its own
-            # permission-denied write_error message.
-            raise
-        except OSError as exc:
-            raise ValueError(
-                f"write_error: Cannot guarantee no-clobber creation of '{file_path}' on this filesystem "
-                f"(hard links unavailable: {exc}). Retry with 'overwrite' set to True if replacing is acceptable."
-            ) from exc
-        # The target is installed; a failure to remove the now-redundant temp link
-        # must not be reported as a failed write.
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
+        os.chmod(tmp_path, existing_mode)

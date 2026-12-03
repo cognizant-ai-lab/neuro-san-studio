@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import webbrowser
+from collections import deque
 from typing import Any
 from typing import Dict
 
@@ -88,13 +89,72 @@ class AgentNetworkHtmlGenerator(CodedTool):
         generate_html(agent_name, network_dict)
 
         # Open it on chrome
-        webbrowser.get("open -a 'Google Chrome' %s").open(f"{agent_name}.html")
+        html_file: str = self.get_html_file_name(agent_name)
+        webbrowser.get("open -a 'Google Chrome' %s").open(html_file)
 
-        return f"{agent_name}.html was successfully generated."
+        return f"{html_file} was successfully generated."
 
     async def async_invoke(self, args: Dict[str, Any], sly_data: Dict[str, Any]) -> str:
         """Run invoke asynchronously."""
         return await asyncio.to_thread(self.invoke, args, sly_data)
+
+    @staticmethod
+    def get_html_file_name(agent_name: str) -> str:
+        """
+        Get the name of the HTML file that a network's graph is saved as in the working directory.
+
+        A network in a registries subfolder, such as "tools/you_search", would need that folder in the
+        working directory. So each "/" becomes "__" instead, which gives "tools__you_search.html".
+
+        :param agent_name: The network's name, relative to the registries folder
+        :return: The file name, with no folder in it
+        """
+        # One network calls another by its name with a leading "/", so a caller may pass the name that way
+        return agent_name.strip("/").replace("/", "__") + ".html"
+
+    @staticmethod
+    def add_external_nodes(
+        net: Network, agents: list[dict[str, Any]], defined_names: set[str], node_levels: dict[str, int]
+    ) -> None:
+        """
+        Add a gray node for each tools entry that the network does not define.
+
+        Such an entry names another network ("/name") or an MCP server URL. pyvis only draws an edge
+        between two existing nodes, so each entry needs a node of its own.
+
+        :param net: The graph to add the nodes to
+        :param agents: The agents the network defines
+        :param defined_names: The names of those agents
+        :param node_levels: The hierarchy level of each name the level search reached
+        """
+        external_names: set[str] = set()
+        for agent in agents:
+            for tool_name in agent.get("tools", []):
+                if tool_name in defined_names or tool_name in external_names:
+                    continue
+                external_names.add(tool_name)
+
+                level: int | None = node_levels.get(tool_name)
+                if level is None:
+                    # The level search starts at the roots, so it misses an entry called only from a network
+                    # with no root. Place it one level below its caller instead.
+                    level = node_levels.get(agent.get("name")) + 1
+
+                net.add_node(
+                    tool_name,
+                    label=tool_name,
+                    # Gray for anything defined outside this network, dark enough for the white label to stay readable
+                    color="#696969",
+                    shape="box",
+                    # A fixed width wraps a long URL instead of running into the next box.
+                    widthConstraint={
+                        "minimum": 180,
+                        "maximum": 180,
+                    },
+                    heightConstraint={"minimum": 80},
+                    title=f"{tool_name}\nDefined outside this network",
+                    level=level,
+                )
 
 
 def generate_html(agent_name: str, network_dict: Dict[str, Any]):
@@ -157,28 +217,23 @@ def generate_html(agent_name: str, network_dict: Dict[str, Any]):
 
     # Calculate levels using BFS from root nodes
     def calculate_levels():
-        levels = {}
-        queue = [(root, 0) for root in root_nodes]
-        visited = set()
+        levels = dict.fromkeys(root_nodes, 0)
+        queue = deque(root_nodes)
 
         while queue:
-            node_name, level = queue.pop(0)
+            node_name = queue.popleft()
+            next_level = levels.get(node_name) + 1
+            for child in tools_dict.get(node_name, {}).get("tools", []):
+                if child not in levels:
+                    levels[child] = next_level
+                    queue.append(child)
 
-            if node_name in visited:
-                continue
-            visited.add(node_name)
-            levels[node_name] = level
-
-            # Add children to queue with next level
-            if node_name in tools_dict and "tools" in tools_dict[node_name]:
-                for child in tools_dict[node_name]["tools"]:
-                    if child not in visited:
-                        queue.append((child, level + 1))
-
-        # Handle any orphaned nodes (shouldn't happen in well-formed data)
+        # Preserve consecutive fallback levels for components unreachable from a root.
+        fallback_level = max(levels.values(), default=-1) + 1
         for tool_name in all_tools:
             if tool_name not in levels:
-                levels[tool_name] = max(levels.values()) + 1 if levels else 0
+                levels[tool_name] = fallback_level
+                fallback_level += 1
 
         return levels
 
@@ -203,6 +258,9 @@ def generate_html(agent_name: str, network_dict: Dict[str, Any]):
             level=level,  # Explicitly set calculated hierarchy level
         )
 
+    # Edges can only join existing nodes, so first add a node for each tool defined outside the network
+    AgentNetworkHtmlGenerator.add_external_nodes(net, tools, all_tools, node_levels)
+
     # Add edges
     for node in [n for n in network_dict.get("tools", []) if "tools" in n]:
         node_name = node["name"]
@@ -211,4 +269,4 @@ def generate_html(agent_name: str, network_dict: Dict[str, Any]):
             net.add_edge(node_name, tool)
 
     # Show the graph
-    net.show(f"{agent_name}.html", notebook=False)
+    net.show(AgentNetworkHtmlGenerator.get_html_file_name(agent_name), notebook=False)

@@ -125,8 +125,8 @@ class EnvValidator:
             "ASCII letters, digits, hyphens, or underscores",
         ),
         "AWS_ACCESS_KEY_ID": lambda v: (
-            (v.startswith("AKIA") and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
-            "AWS Access Key IDs should start with 'AKIA' "
+            (v.startswith(("AKIA", "ASIA")) and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
+            "AWS Access Key IDs should start with 'AKIA' or 'ASIA' "
             f"and be exactly {KeyLength.AWS_ACCESS_KEY_ID.value} characters",
         ),
         "AWS_SECRET_ACCESS_KEY": lambda v: (
