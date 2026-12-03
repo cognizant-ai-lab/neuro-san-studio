@@ -25,6 +25,7 @@ Three-tier validation for LLM API keys and other critical environment variables:
 """
 
 import os
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
@@ -119,8 +120,9 @@ class EnvValidator:
             f"Anthropic keys should start with 'sk-ant-' and be at least {KeyLength.MINIMUM.value} characters",
         ),
         "GOOGLE_API_KEY": lambda v: (
-            (len(v) >= KeyLength.MINIMUM.value and v.isalnum() or "-" in v or "_" in v),
-            f"Google API keys should be at least {KeyLength.MINIMUM.value} characters",
+            re.fullmatch(rf"[A-Za-z0-9_-]{{{KeyLength.MINIMUM.value},}}", v) is not None,
+            f"Google API keys should contain at least {KeyLength.MINIMUM.value} "
+            "ASCII letters, digits, hyphens, or underscores",
         ),
         "AWS_ACCESS_KEY_ID": lambda v: (
             (v.startswith(("AKIA", "ASIA")) and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
