@@ -41,6 +41,11 @@ END COPYRIGHT
             <div class="header-controls">
                 <span class="pill" id="agent-pill"><span class="dot"></span><span>Agent server: connecting</span></span>
                 <span class="pill" id="record-pill"><span class="dot"></span><span>Record: no calls yet</span></span>
+                <span class="pill ok" id="user-pill" hidden><span class="dot"></span><span></span></span>
+                <button class="button ghost" id="sign-out" type="button" hidden>Sign out</button>
+                <label class="model-picker" id="model-picker" hidden>Model
+                    <select id="model-select"></select>
+                </label>
                 <button class="button ghost" id="new-chat" type="button">New Chat</button>
                 <button class="button danger" id="reset-demo" type="button">Reset Demo</button>
             </div>
@@ -51,8 +56,20 @@ END COPYRIGHT
     <div class="interface-row">
         <main id="verifier-section" aria-label="Verifier">
             <section class="card" aria-labelledby="fault-title">
-                <div class="card-head"><h2 id="fault-title">Fault Switch</h2></div>
+                <div class="card-head">
+                    <h2 id="fault-title">Tool Fault Switch</h2>
+                    <p class="hint">Makes the booking tool lie about what it did. Caught by the verifier.</p>
+                </div>
                 <div class="faults" id="faults"></div>
+            </section>
+
+            <section class="card" aria-labelledby="agent-fault-title" id="agent-fault-card" hidden>
+                <div class="card-head">
+                    <h2 id="agent-fault-title">Agent Fault Switch</h2>
+                    <p class="hint">A simulated prompt injection makes one agent pass on or book the wrong thing.
+                        Caught by the A2A monitor.</p>
+                </div>
+                <div class="faults" id="agent-faults"></div>
             </section>
 
             <section class="card" aria-labelledby="db-title">
@@ -100,6 +117,17 @@ END COPYRIGHT
                 <div class="agent-graph-wrap"><svg id="agent-graph" role="img" aria-label="Agent network"></svg></div>
                 <div class="progress-label">Verification steps</div>
                 <ol class="steps" id="steps"></ol>
+            </section>
+
+            <section class="card" aria-labelledby="hops-title">
+                <div class="card-head">
+                    <h2 id="hops-title">A2A Monitor</h2>
+                    <p class="hint">Every agent-to-agent hop, its leave dates checked against what the employee
+                        confirmed.</p>
+                </div>
+                <div class="hop-summary" id="hop-summary"></div>
+                <div class="truth" id="hop-truth" hidden></div>
+                <ol class="hops" id="hops"><li class="empty">No agent hops yet.</li></ol>
             </section>
 
             <section class="card" aria-labelledby="requests-title">
@@ -150,6 +178,19 @@ END COPYRIGHT
             </form>
             <small class="credit">Powered by Neuro-San</small>
         </section>
+    </div>
+
+    <!-- Sign-in screen: only for networks that take the employee from the sign-in (pto_intent_network) -->
+    <div class="sign-in" id="sign-in" hidden>
+        <form class="sign-in-card" id="sign-in-form">
+            <h2>Sign in</h2>
+            <p class="hint">The system books leave for the employee signed in here. The agents never see or choose
+                it.</p>
+            <label for="sign-in-id">Employee ID</label>
+            <input id="sign-in-id" autocomplete="off" spellcheck="false" placeholder="E-1042">
+            <div class="sign-in-known" id="sign-in-known"></div>
+            <button class="button" type="submit">Sign in</button>
+        </form>
     </div>
 
     <div class="toast" id="toast" role="status" hidden></div>

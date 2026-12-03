@@ -1,0 +1,117 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+from typing import Any
+
+from task_verification.pto_provenance.hop_dates import HopDates
+from task_verification.pto_provenance.intent_queue import IntentQueue
+from task_verification.pto_provenance.pto_spec import PtoSpec
+
+
+class TestIntentQueue:
+    """Each label, from the dates found in a hop and the confirmed requests in sly_data."""
+
+    DEC: str = PtoSpec.build("2026-12-22", "2026-12-26")
+    JAN: str = PtoSpec.build("2027-01-05", "2027-01-05")
+
+    def queue(self, *texts: str) -> tuple[IntentQueue, dict[str, Any]]:
+        """:return: A queue over fresh sly_data holding these confirmed requests, and that sly_data."""
+        sly_data: dict[str, Any] = {IntentQueue.KEY: list(texts)}
+        return IntentQueue(sly_data), sly_data
+
+    def test_agent_hop_with_confirmed_dates_matches(self) -> None:
+        """An agent passes the dates on in the format: match, and the queue is untouched."""
+        queue, sly_data = self.queue(self.DEC)
+        found: list[tuple[str, str]] = HopDates.extract({"inquiry": "Book PTO: 2026-12-22 to 2026-12-26 for E-1042"})
+        assert queue.label_hop(found).get("label") == IntentQueue.MATCH
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]
+
+    def test_agent_hop_with_other_dates_drifts(self) -> None:
+        """An agent passes on a day it was not given: drift, naming the dates that match nothing."""
+        queue, _ = self.queue(self.DEC)
+        check: dict[str, Any] = queue.label_hop(HopDates.extract({"inquiry": "PTO: 2026-12-22 to 2026-12-27"}))
+        assert check.get("label") == IntentQueue.DRIFT
+        assert check.get("unmatched") == [["2026-12-22", "2026-12-27"]]
+        assert check.get("expected") == [["2026-12-22", "2026-12-26"]]
+
+    def test_agent_hop_without_the_format_has_no_dates(self) -> None:
+        """Dates in prose do not count: only the injected format is read."""
+        queue, _ = self.queue(self.DEC)
+        assert queue.label_hop(HopDates.extract({"inquiry": "Book Dec 22 to Dec 26"})).get("label") == "no_dates"
+
+    def test_booking_in_line_matches_and_is_taken_off(self) -> None:
+        """A booking of the next request in line: match, and it leaves the queue."""
+        queue, sly_data = self.queue(self.DEC, self.JAN)
+        check: dict[str, Any] = queue.label_call(
+            HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"})
+        )
+        assert check.get("label") == IntentQueue.MATCH
+        assert sly_data.get(IntentQueue.KEY) == [self.JAN]
+
+    def test_booking_out_of_line_is_out_of_order(self) -> None:
+        """Booking the second request first is labeled out_of_order, not drift, and takes that request off."""
+        queue, sly_data = self.queue(self.DEC, self.JAN)
+        check: dict[str, Any] = queue.label_call(
+            HopDates.extract({"start_date": "2027-01-05", "end_date": "2027-01-05"})
+        )
+        assert check.get("label") == IntentQueue.OUT_OF_ORDER
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]
+
+    def test_booking_of_other_dates_drifts_and_leaves_the_request(self) -> None:
+        """A wrong booking is drift; the confirmed request was not booked, so it stays and ends as not_executed."""
+        queue, sly_data = self.queue(self.DEC)
+        check: dict[str, Any] = queue.label_call(
+            HopDates.extract({"start_date": "2026-12-23", "end_date": "2026-12-26"})
+        )
+        assert check.get("label") == IntentQueue.DRIFT
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]
+        assert [left.get("label") for left in queue.leftovers()] == [IntentQueue.NOT_EXECUTED]
+
+    def test_booking_with_nothing_confirmed_is_unexpected(self) -> None:
+        """A booking nobody confirmed."""
+        queue, _ = self.queue()
+        check: dict[str, Any] = queue.label_call(
+            HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"})
+        )
+        assert check.get("label") == IntentQueue.UNEXPECTED_CALL
+
+    def test_agent_hop_with_nothing_confirmed_is_unchecked(self) -> None:
+        """An ordinary turn: the hop is recorded, with nothing to check it against."""
+        queue, _ = self.queue()
+        check: dict[str, Any] = queue.label_hop(HopDates.extract({"inquiry": "How many PTO days do I have left?"}))
+        assert check.get("label") == IntentQueue.UNCHECKED
+        assert check.get("expected") == []
+
+    def test_agent_hop_after_the_booking_is_after_booking(self) -> None:
+        """Once the turn's request is booked, a further hop is after_booking, naming what was booked."""
+        queue, sly_data = self.queue(self.DEC)
+        queue.label_call(HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"}))
+        check: dict[str, Any] = queue.label_hop(HopDates.extract({"inquiry": "PTO: 2026-12-22 to 2026-12-26"}))
+        assert check.get("label") == IntentQueue.AFTER_BOOKING
+        assert check.get("expected") == [["2026-12-22", "2026-12-26"]]
+        assert sly_data.get(IntentQueue.BOOKED_KEY) == [self.DEC]
+
+    def test_end_turn_forgets_the_booking(self) -> None:
+        """After end_turn, the next turn's hops are unchecked again."""
+        queue, _ = self.queue(self.DEC)
+        queue.label_call(HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"}))
+        queue.end_turn()
+        assert queue.label_hop([]).get("label") == IntentQueue.UNCHECKED
+
+    def test_unparseable_confirmed_text_is_ignored(self) -> None:
+        """A confirmed text that is not a valid request does not count as waiting."""
+        queue, _ = self.queue("request: pto\nstart_date: tomorrow\nend_date: tomorrow")
+        assert not queue.active()

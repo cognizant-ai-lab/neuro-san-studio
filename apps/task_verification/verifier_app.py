@@ -43,11 +43,17 @@ from fastapi.templating import Jinja2Templates
 from apps.task_verification.agent_chat import AgentChat
 from apps.task_verification.demo_snapshot import DemoSnapshot
 from apps.task_verification.hr_database_editor import HrDatabaseEditor
+from apps.task_verification.model_picker import ModelPicker
 from apps.task_verification.record_tamperer import RecordTamperer
+from apps.task_verification.sign_in_controls import SignInControls
 from apps.task_verification.tamper_controls import TamperControls
+from task_verification.pto_provenance.agent_fault_switch import AgentFaultSwitch
+from task_verification.pto_provenance.coded_tools.propose_leave import ProposeLeave
 from task_verification.pto_provenance.fault_switch import FaultSwitch
 from task_verification.pto_provenance.hr_database import HrDatabase
+from task_verification.pto_provenance.intent_queue import IntentQueue
 from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
+from task_verification.pto_provenance.pto_spec import PtoSpec
 from task_verification.pto_provenance.session_switch import SessionSwitch
 
 
@@ -62,11 +68,14 @@ class VerifierApp:
     so the agents never see this process.
 
     WebSocket /ws carries JSON messages {"event": name, "data": {...}}.
-      From the page: chat {text, fresh}, new_chat, set_fault {fault}, tamper {mode},
+      From the page: chat {text, fresh}, confirm {specs}, sign_in {employee_id}, sign_out, new_chat,
+                     set_fault {fault}, tamper {mode},
                      edit_node {index, hash, data, mode}, restore, check_record,
                      edit_db {action: save|add|delete, request_id, fields}, restore_db, reset_demo.
       To the page:   state (DemoSnapshot, on every change), record_check (RecordCheck, only when asked),
-                     agent_status, agent_message (each streamed message), answer, chat_error, notice, reset,
+                     agent_status, agent_message (each streamed message), answer, proposal {specs: [{text,
+                     label}]} (a booking waiting for the employee's confirmation), sign_in {required,
+                     employee, employees} (who is signed in), chat_error, notice, reset,
                      node_edited {index}, db_edited.
     The watcher polls the record and the database only to show them live; it never checks the record's integrity.
     Concurrency: everything runs on uvicorn's event loop. Blocking work (the chat, file and database reads) goes to
@@ -77,6 +86,7 @@ class VerifierApp:
     It listens on 127.0.0.1 only: the tamper events must not be reachable from other machines.
     """
 
+    CONFIRM_TEXT: str = "I confirm the proposed leave. Please book it."
     WATCH_SECONDS: float = 0.5
     STATUS_SECONDS: float = 10.0
     RECORD: Path = ProvenanceMiddleware.LIVE_RECORD
@@ -92,6 +102,10 @@ class VerifierApp:
         # The latest agent_status and record_check events, sent again to each page that opens later.
         self.latest: dict[str, dict[str, Any]] = {"agent_status": {"status": "offline", "agents": []}}
         self.chat_task: asyncio.Task | None = None  # the turn in flight; one at a time
+        # Who is signed in (SignInControls), sent again to each page that opens later.
+        self.latest[SignInControls.LATEST_KEY] = SignInControls.state(chat.agent_name, None)
+        # Which model the network runs on, and the others to pick from (ModelPicker).
+        self.latest[ModelPicker.LATEST_KEY] = ModelPicker.state(chat.agent_name)
 
         self.api: FastAPI = FastAPI(lifespan=self.lifespan)
         self.api.add_api_route("/", self.index, response_class=HTMLResponse)
@@ -125,10 +139,13 @@ class VerifierApp:
         controls: TamperControls = TamperControls(self.RECORD, self.latest, self.broadcast, self.push_state)
         handlers: dict[str, Callable[[dict[str, Any]], Awaitable[None]]] = {
             "chat": self.on_chat,
+            "confirm": self.on_confirm,
             "new_chat": self.on_new_chat,
             "set_fault": self.on_set_fault,
             "reset_demo": self.on_reset_demo,
             **controls.handlers(),
+            **SignInControls(self.chat, self.latest, self.broadcast).handlers(),
+            **ModelPicker(self.chat, self.latest, self.broadcast, self.busy).handlers(),
         }
         try:
             for event, data in self.latest.items():
@@ -185,20 +202,47 @@ class VerifierApp:
         if self.chat_task is not None and not self.chat_task.done():
             await self.broadcast("notice", {"error": "Agent still answering."})
             return
+        if SignInControls.needs_sign_in(self.latest, self.chat.agent_name):
+            await self.broadcast("notice", {"error": "Sign in first."})
+            return
         self.chat_task = asyncio.create_task(self.run_chat(str(data.get("text", "")), bool(data.get("fresh"))))
 
-    async def run_chat(self, text: str, fresh: bool) -> None:
+    async def on_confirm(self, data: dict[str, Any]) -> None:
         """
-        One turn with the agent: stream each message to the page, then the final answer.
+        The employee confirmed the proposed bookings: send the exact texts they saw as this turn's confirmed requests
+        (sly_data, which the LLMs never see), with a plain confirming message.
+        """
+        if self.chat_task is not None and not self.chat_task.done():
+            await self.broadcast("notice", {"error": "Agent still answering."})
+            return
+        if SignInControls.needs_sign_in(self.latest, self.chat.agent_name):
+            await self.broadcast("notice", {"error": "Sign in first."})
+            return
+        specs: list[str] = [str(spec) for spec in data.get("specs") or []]
+        try:
+            for spec in specs:
+                PtoSpec.parse(spec)  # the page sends back what it was given; refuse anything else
+        except ValueError as error:
+            await self.broadcast("notice", {"error": str(error)})
+            return
+        sly_data: dict[str, Any] = {IntentQueue.KEY: specs}
+        self.chat_task = asyncio.create_task(self.run_chat(self.CONFIRM_TEXT, False, sly_data))
+
+    async def run_chat(self, text: str, fresh: bool, sly_data: dict[str, Any] | None = None) -> None:
+        """
+        One turn with the agent: stream each message to the page, then the final answer, then any proposal.
 
         :param fresh: Start a new conversation first. The page's sample message sets it, so a repeated sample is a
             new request, not a follow-up the agent might answer from memory without calling the tool.
+        :param sly_data: Extra private data for this turn: the confirmed requests, when the employee confirms. The
+            signed-in employee is added to every turn (SignInControls.sly_data).
         """
         if fresh:
             await asyncio.to_thread(self.chat.reset)
         forward: Callable[[dict[str, Any]], None] = partial(self.forward_message, asyncio.get_running_loop())
         try:
-            answer: str = await asyncio.to_thread(self.chat.send, text, forward)
+            turn_sly_data: dict[str, Any] | None = SignInControls.sly_data(self.latest, self.chat.agent_name, sly_data)
+            answer, returned = await asyncio.to_thread(self.chat.send, text, forward, turn_sly_data)
         except ValueError as error:
             # neuro-san's message is a long debugging checklist: log it whole, show the page one line.
             self.logger.warning("Chat failed: %s", error)
@@ -206,6 +250,19 @@ class VerifierApp:
             return
         await self.push_state()  # the page gets this turn's verdicts before the answer
         await self.broadcast("answer", {"text": answer})
+        proposals: list[dict[str, str]] = self.proposals(returned.get(ProposeLeave.KEY) or [])
+        if proposals:
+            await self.broadcast("proposal", {"specs": proposals})
+
+    def proposals(self, specs: list[Any]) -> list[dict[str, str]]:
+        """:return: Each proposed request's exact text and the sentence the employee reads; invalid ones are logged."""
+        proposals: list[dict[str, str]] = []
+        for spec in specs:
+            try:
+                proposals.append({"text": str(spec), "label": PtoSpec.describe(str(spec))})
+            except ValueError as error:
+                self.logger.error("Ignoring a proposal that does not parse: %s", error)
+        return proposals
 
     def forward_message(self, loop: asyncio.AbstractEventLoop, message: dict[str, Any]) -> None:
         """
@@ -217,14 +274,24 @@ class VerifierApp:
         payload: dict[str, Any] = {"origin": origin, "type": message.get("type"), "text": message.get("text", "")}
         asyncio.run_coroutine_threadsafe(self.broadcast("agent_message", payload), loop)
 
+    def busy(self) -> bool:
+        """:return: Whether a chat turn is in flight."""
+        return self.chat_task is not None and not self.chat_task.done()
+
     async def on_new_chat(self, _data: dict[str, Any]) -> None:
         """Start a new conversation (the record and the database are kept)."""
         await asyncio.to_thread(self.chat.reset)  # in a thread: it waits for a turn in flight to finish
 
     async def on_set_fault(self, data: dict[str, Any]) -> None:
-        """Switch the fault the tool fakes from its next call on."""
+        """
+        Switch a fault from the next call on: the tool's (FaultSwitch), or with "switch": "agent" the simulated
+        prompt injection (AgentFaultSwitch).
+        """
+        switch: type[FaultSwitch] | type[AgentFaultSwitch] = (
+            AgentFaultSwitch if data.get("switch") == "agent" else FaultSwitch
+        )
         try:
-            await asyncio.to_thread(FaultSwitch.set, str(data.get("fault", "")))
+            await asyncio.to_thread(switch.set, str(data.get("fault", "")))
         except ValueError as error:
             await self.broadcast("notice", {"error": str(error)})
         await self.push_state()
@@ -238,6 +305,8 @@ class VerifierApp:
         await asyncio.to_thread(self.chat.reset)
         self.latest.pop("record_check", None)
         await self.broadcast("reset", {})
+        # A reset starts the demo over, from the sign-in screen.
+        await SignInControls(self.chat, self.latest, self.broadcast).push(None)
         await self.push_state()
 
     @classmethod
@@ -250,6 +319,7 @@ class VerifierApp:
         HrDatabaseEditor.restore()  # drops the backup of hand edits...
         HrDatabase.reset()  # ...then empties the database
         FaultSwitch.set("none")
+        AgentFaultSwitch.set("none")
         RecordTamperer(cls.RECORD).restore()  # puts back a genuine record and drops the backup...
         cls.RECORD.unlink(missing_ok=True)  # ...then removes the record, so the page shows none until the next call
         SessionSwitch.start_new()
@@ -270,15 +340,24 @@ class VerifierApp:
         parser.add_argument("--agent-host", default=os.getenv("NEURO_SAN_SERVER_HOST", "localhost"))
         parser.add_argument("--agent-port", type=int, default=int(os.getenv("NEURO_SAN_SERVER_HTTP_PORT", "8080")))
         parser.add_argument("--no-browser", action="store_true", help="Do not open the page in a browser.")
+        parser.add_argument(
+            "--network",
+            default=AgentChat.AGENT_NAME,
+            help="Network to chat with (default pto_network; pto_intent_network for intent monitoring).",
+        )
         options: argparse.Namespace = parser.parse_args()
         logging.basicConfig(level=logging.INFO, format="%(message)s")
 
         VerifierApp.reset_demo_state()  # also tells a running agent server to start a fresh record
-        app = VerifierApp(AgentChat(options.agent_host, options.agent_port))
+        app = VerifierApp(AgentChat(options.agent_host, options.agent_port, options.network))
 
         url: str = f"http://127.0.0.1:{options.port}/"
         app.logger.info(
-            "Demo page on %s (agent server %s:%s). Ctrl+C to stop.", url, options.agent_host, options.agent_port
+            "Demo page on %s (agent server %s:%s, network %s). Ctrl+C to stop.",
+            url,
+            options.agent_host,
+            options.agent_port,
+            options.network,
         )
         if not options.no_browser:
             webbrowser.open(url)

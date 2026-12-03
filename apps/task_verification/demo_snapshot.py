@@ -20,6 +20,7 @@ from typing import Any
 
 from apps.task_verification.hr_database_view import HrDatabaseView
 from apps.task_verification.record_check import RecordCheck
+from task_verification.pto_provenance.agent_fault_switch import AgentFaultSwitch
 from task_verification.pto_provenance.anchor_log import AnchorLog
 from task_verification.pto_provenance.fault_switch import FaultSwitch
 from task_verification.pto_provenance.hr_database import HrDatabase
@@ -43,16 +44,22 @@ class DemoSnapshot:
 
     def build(self) -> dict[str, Any]:
         """
-        :return: fault, faults, record (None before the first call) and calls (oldest first).
+        :return: fault, faults, agent_fault, agent_faults, record (None before the first call) and calls (oldest
+            first).
         :raises json.JSONDecodeError: If the record was read while the middleware was writing it; ask again.
         """
         graph: ProvenanceGraph | None = ProvenanceGraph.load(self.record_path) if self.record_path.exists() else None
         return {
             "fault": FaultSwitch.current(),
             "faults": [{"name": name, "description": text} for name, text in FaultSwitch.DESCRIPTIONS.items()],
+            "agent_fault": AgentFaultSwitch.current(),
+            "agent_faults": [
+                {"name": name, "description": text} for name, text in AgentFaultSwitch.DESCRIPTIONS.items()
+            ],
             "database": HrDatabaseView.read(),
             "record": self.record(graph) if graph else None,
             "calls": self.calls(graph) if graph else [],
+            "hops": self.hops(graph) if graph else [],
         }
 
     def record(self, graph: ProvenanceGraph) -> dict[str, Any]:
@@ -95,8 +102,39 @@ class DemoSnapshot:
             "tool_call": f"asked {args.get('employee_id')} {args.get('start_date')} to {args.get('end_date')}",
             "tool_reply": f"tool said {str(data.get('reply'))[:70]}",
             "verification": f"verdict {data.get('verdict')}",
+            "intent_confirmed": f"confirmed {len(data.get('requests', []))} request(s)",
+            "hop_check": f"{data.get('agent')} -> {data.get('callee') or 'end of turn'}: {data.get('label')}",
         }
         return labels.get(node.get("kind"), node.get("kind", ""))
+
+    @staticmethod
+    def hops(graph: ProvenanceGraph) -> list[dict[str, Any]]:
+        """
+        :return: The intent monitor's record, oldest first (IntentMonitorMiddleware): each turn's confirmed
+            requests, and each hop's label with the dates found and expected.
+        """
+        entries: list[dict[str, Any]] = []
+        for node in graph.nodes:
+            data: dict[str, Any] = node.get("data", {})
+            if node.get("kind") == "intent_confirmed":
+                entries.append({"kind": "confirmed", "time": node.get("time"), "requests": data.get("requests", [])})
+            elif node.get("kind") == "hop_check":
+                entries.append(
+                    {
+                        "kind": "hop",
+                        "time": node.get("time"),
+                        "hash": node.get("hash"),
+                        "agent": data.get("agent"),
+                        "callee": data.get("callee"),
+                        "booking": data.get("booking"),
+                        "mode": data.get("mode"),
+                        "label": data.get("label"),
+                        "found": data.get("found", []),
+                        "expected": data.get("expected", []),
+                        "unmatched": data.get("unmatched", []),
+                    }
+                )
+        return entries
 
     def calls(self, graph: ProvenanceGraph) -> list[dict[str, Any]]:
         """:return: One entry per verification: its steps, what was asked, said and written, and the verdicts."""

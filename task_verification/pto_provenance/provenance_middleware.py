@@ -58,9 +58,14 @@ class ProvenanceMiddleware(AgentMiddleware):
     # Class-wide, like the graph itself (ProvenanceGraph._active).
     _in_use: ClassVar[tuple[ProvenanceGraph, str | None] | None] = None
 
-    def __init__(self, tools: list[str] | None = None) -> None:
-        """:param tools: Names of the tools to watch (from the network's HOCON). Other calls pass straight through."""
+    def __init__(self, tools: list[str] | None = None, sly_data: dict[str, Any] | None = None) -> None:
+        """
+        :param tools: Names of the tools to watch (from the network's HOCON). Other calls pass straight through.
+        :param sly_data: The network's sly_data, when the HOCON asks for it ("sly_data": true). Its signed-in employee
+            is the one each call books for (SchedulePto.request); without it, the agent's employee_id argument is.
+        """
         self.logger: Logger = getLogger(__name__)
+        self.sly_data: dict[str, Any] = sly_data if sly_data is not None else {}
         # Not "self.tools": langchain's AgentMiddleware uses that name for extra tools a middleware adds to the agent.
         self.watched_tools: set[str] = set(tools or [])
 
@@ -84,12 +89,19 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 2. Work out where this call goes in the graph, and give it a key the agent never sees.
         graph: ProvenanceGraph = self.session_graph()
-        args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
-        user: str = SchedulePto.normalize(args).get("employee_id", "")  # the branch, cleaned like the tool cleans it
+        agent_args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
+        # What the tool will book: the signed-in employee if any, cleaned like the tool cleans it.
+        args: dict[str, Any] = SchedulePto.request(agent_args, self.sly_data)
+        user: str = args.get("employee_id", "")  # the branch
         key: str = str(uuid.uuid4())  # random, made here, so the agent cannot choose or reuse one
 
         # 3. Record the request before running anything, so a crash still leaves a trace that a call was made.
-        call_data: dict[str, Any] = {"idempotency_key": key, "args": args, "llm_call_id": request.tool_call.get("id")}
+        call_data: dict[str, Any] = {
+            "idempotency_key": key,
+            "args": args,
+            "agent_args": agent_args,
+            "llm_call_id": request.tool_call.get("id"),
+        }
         call: str = graph.extend(user, name, "tool_call", call_data)
 
         # 4. Hand the key to the tool and run it. "finally" clears the key even if the tool raises,
