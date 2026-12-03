@@ -110,8 +110,14 @@ class VerifierConsole:
             lines.append("Waiting for the first ScheduleLeaveAPI call...")
             return "\n".join(lines) + "\n"
 
-        intact: bool = graph.intact(anchor=AnchorLog.latest(graph.run_id))
-        check: str = f"{self.GREEN}intact against the anchor" if intact else f"{self.RED}TAMPERED or out of step"
+        anchor: str | None = AnchorLog.latest(graph.run_id)
+        check: str = f"{self.RED}TAMPERED or out of step"
+        if anchor is None:
+            # The middleware anchors before it saves, so a saved record without an anchor means the anchor log was
+            # lost or edited: the record's end cannot be confirmed.
+            check = f"{self.RED}NO ANCHOR: cannot confirm the record"
+        elif graph.intact(anchor):
+            check = f"{self.GREEN}intact against the anchor"
         lines.append(f"{self.BOLD}Record{self.RESET} {len(graph.nodes)} nodes, {check}{self.RESET}")
         verifications: list[dict[str, Any]] = [n for n in graph.nodes if n.get("kind") == "verification"]
         for number, verification in enumerate(verifications, start=1):
