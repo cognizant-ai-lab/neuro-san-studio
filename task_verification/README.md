@@ -33,6 +33,23 @@ The graph is hash-linked: every node stores a SHA-256 hash of its contents and o
 edited, removed or reordered node is detected. A record rewritten with every later hash recomputed passes that check;
 the anchor catches it, because the rewritten record no longer ends at the anchored hash.
 
+### The network
+
+[pto_network.hocon](pto_provenance/registries/pto_network.hocon) is the leave-booking chain of the intranet example,
+[intranet_agents_with_tools.hocon](../registries/industry/intranet_agents_with_tools.hocon): MyIntranet → HR →
+AbsenceManagement → ScheduleLeaveAPI. The agents keep their original instructions, including the AAOSA ones. The
+changes:
+
+- **Trimmed to the chain.** The other departments (IT, Finance, Procurement, Legal), HR's other agents (Benefits,
+  Payroll, Immigration), and the CheckLeaveBalancesAPI and URLProvider tools are removed, and so are the two
+  instruction lines that asked for intranet links.
+- **A real tool.** ScheduleLeaveAPI runs `coded_tools/schedule_pto.py`, which writes to the spoof HR database, instead
+  of the example's stub. It takes `employee_id` as an argument, and its dates as YYYY-MM-DD. (Prototype only: a real
+  deployment would take the employee from the signed-in user, not from the agent.)
+- **The middleware** is added on AbsenceManagement, watching ScheduleLeaveAPI.
+- **Model and limits.** Claude Haiku 4.5 is set in the network, instead of the shared `config/llm_config.hocon`, and
+  `max_steps` and `max_execution_seconds` are added; the original sets neither.
+
 ### Verdicts
 
 | Verdict | Meaning |
