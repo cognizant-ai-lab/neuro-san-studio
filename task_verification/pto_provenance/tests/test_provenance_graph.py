@@ -14,6 +14,7 @@
 #
 # END COPYRIGHT
 
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -97,10 +98,18 @@ class TestProvenanceGraph:
         Sessions on different threads share one graph. Each node must still link to the node written just before
         it, with every node kept and each branch started once.
         """
-        graph = ProvenanceGraph()
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for result in [pool.submit(self.add_call, graph, number) for number in range(200)]:
-                result.result()  # re-raises anything a thread raised
+        # Python switches threads only every few milliseconds, long enough for each extend() to finish first, which
+        # would hide the race and let this test pass without the lock. Switching every microsecond makes the threads
+        # interleave inside extend(), as slower real calls do.
+        normal_interval: float = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            graph = ProvenanceGraph()
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for result in [pool.submit(self.add_call, graph, number) for number in range(200)]:
+                    result.result()  # re-raises anything a thread raised
+        finally:
+            sys.setswitchinterval(normal_interval)
         assert graph.chain_intact()
         users: list[str] = [n.get("data").get("user") for n in graph.nodes if n.get("kind") == "user"]
         assert sorted(users) == ["E-0", "E-1", "E-2", "E-3"]  # each branch started once, not once per thread
