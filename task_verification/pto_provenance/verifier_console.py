@@ -22,6 +22,7 @@ import tty
 from typing import Any
 
 from task_verification.pto_provenance.anchor_log import AnchorLog
+from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.fault_switch import FaultSwitch
 from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
@@ -85,7 +86,9 @@ class VerifierConsole:
             try:
                 graph = ProvenanceGraph.load(ProvenanceMiddleware.LIVE_RECORD)
             except json.JSONDecodeError:
-                return  # caught while the middleware was writing it; the next refresh reads it whole
+                # Not a half-written file: save() is atomic, so the file was corrupted or replaced by hand.
+                # Known gap (review finding 3): the last screen stays up instead of reporting it.
+                return
         state: tuple[str | None, str] = (graph.head() if graph else None, FaultSwitch.current())
         if state != self.drawn:
             self.drawn = state
@@ -135,7 +138,8 @@ class VerifierConsole:
             for n in graph.nodes
             if n.get("kind") == "tool_reply" and n.get("data").get("idempotency_key") == key
         )
-        args: dict[str, Any] = call.get("data").get("args")
+        # The request as the tool and the verifier read it: cleaned, and a missing end date filled in.
+        args: dict[str, str] = SchedulePto.normalize(call.get("data").get("args"))
         rows: str = (
             "; ".join(f"{r.get('employee_id')} {r.get('start_date')} to {r.get('end_date')}" for r in data.get("rows"))
             or "no row"
