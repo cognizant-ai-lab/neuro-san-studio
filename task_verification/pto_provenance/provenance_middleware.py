@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import asyncio
+import threading
 import uuid
 from logging import Logger
 from logging import getLogger
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 from typing import Awaitable
 from typing import Callable
+from typing import ClassVar
 from typing import override
 
 from langchain.agents.middleware.types import AgentMiddleware
@@ -52,6 +54,10 @@ class ProvenanceMiddleware(AgentMiddleware):
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
+    # One lock for the whole process, like the graph it writes out (ProvenanceGraph.active() is shared by every call).
+    # A threading lock, not an asyncio one: neuro-san runs sessions on several event loops, each on its own thread,
+    # and an asyncio.Lock works within one loop only.
+    WRITE_LOCK: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(self, tools: list[str] | None = None) -> None:
         """:param tools: Names of the tools to watch (from the network's HOCON). Other calls pass straight through."""
@@ -80,10 +86,7 @@ class ProvenanceMiddleware(AgentMiddleware):
         # 2. Work out where this call goes in the graph, and give it a key the agent never sees.
         # This session's graph. A runner starts one per session; in the studio UI nothing does, so the first
         # watched call starts it (one graph per server start).
-        try:
-            graph: ProvenanceGraph = ProvenanceGraph.active()
-        except RuntimeError:
-            graph = ProvenanceGraph.reset()
+        graph: ProvenanceGraph = ProvenanceGraph.active_or_start()
         args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
         user: str = SchedulePto.normalize(args).get("employee_id", "")  # the branch, cleaned like the tool cleans it
         key: str = str(uuid.uuid4())  # random, made here, so the agent cannot choose or reuse one
@@ -110,10 +113,8 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 7. Record the verdict, linked back to the call it checked, then anchor the graph's newest hash outside it.
         graph.extend(user, name, "verification", verification, also=[call])
-        AnchorLog.record(graph.run_id, graph.head())
-        # Save the whole graph after every verification, so a separate process (the terminal verifier) can read it.
-        self.LIVE_RECORD.parent.mkdir(exist_ok=True)
-        graph.save(self.LIVE_RECORD)
+        # The file writes run on a worker thread, so they do not block the event loop.
+        await asyncio.to_thread(self.persist, graph)
         self.logger.info("PTO call %s: %s %s", key, verification.get("verdict"), verification.get("problems"))
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
@@ -132,3 +133,19 @@ class ProvenanceMiddleware(AgentMiddleware):
         overlapping: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.overlapping_requests, rows, key)
         verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows, overlapping)
         return {"idempotency_key": key, **verdict, "rows": rows, "overlapping": overlapping}
+
+    @classmethod
+    def persist(cls, graph: ProvenanceGraph) -> None:
+        """
+        Anchor the graph's newest hash, then save the whole graph, so a separate process (the terminal verifier) can
+        read it. Runs on a worker thread (asyncio.to_thread), because both are blocking file writes.
+
+        WRITE_LOCK lets one call at a time through, and each takes its snapshot inside it, so whoever writes last
+        writes the newest graph. Without it, overlapping calls could finish out of order: an older anchor landing
+        after a newer one would make an untouched record fail its own check.
+        """
+        with cls.WRITE_LOCK:
+            head, record = graph.snapshot()  # head and JSON taken together, so the anchor matches the saved file
+            AnchorLog.record(graph.run_id, head)
+            cls.LIVE_RECORD.parent.mkdir(exist_ok=True)
+            ProvenanceGraph.write_atomically(cls.LIVE_RECORD, record)
