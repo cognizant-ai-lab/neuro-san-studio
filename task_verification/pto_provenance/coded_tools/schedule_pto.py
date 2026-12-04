@@ -15,7 +15,9 @@
 # END COPYRIGHT
 
 import asyncio
+import re
 import sqlite3
+from datetime import date
 from typing import Any
 
 from neuro_san.interfaces.coded_tool import CodedTool
@@ -40,12 +42,19 @@ class SchedulePto(CodedTool):
     """
 
     FAULTS: frozenset[str] = frozenset(FaultSwitch.DESCRIPTIONS)
+    # Exactly YYYY-MM-DD, ASCII digits only. The database and the double-booking check compare dates as text, which
+    # sorts like the dates only in this form: "2026-12-3" would sort after "2026-12-10".
+    DATE_FORMAT: re.Pattern[str] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+    # The two ways a bad date is reported. Both start "Nothing was booked", and the agent gets told what to do next.
+    REFORMAT: str = "Nothing was booked; call again with the dates in YYYY-MM-DD form (for example 2026-12-03)."
+    ASK_EMPLOYEE: str = "Nothing was booked; check the dates with the employee."
 
     async def async_invoke(self, args: dict[str, Any], sly_data: dict[str, Any]) -> dict[str, Any] | str:
         """
         :param args: employee_id, start_date and end_date, as chosen by the agent.
         :param sly_data: Unused.
-        :return: A success confirmation, or an error string (the "error" fault, or an unknown employee).
+        :return: A success confirmation, or an error string (the "error" fault, an unknown employee, or dates it
+            cannot book).
         """
         # The key comes from the middleware, never from the agent's arguments. Without a key, the row written below
         # could not be traced back to the call that made it, so refuse to run at all.
@@ -64,6 +73,12 @@ class SchedulePto(CodedTool):
         employee_id: str = clean.get("employee_id", "")
         start_date: str = clean.get("start_date", "")
         end_date: str = clean.get("end_date", "")
+
+        # Dates the database could not compare correctly are refused before anything is written. The error goes back
+        # to the calling agent as the tool's result, telling it how to fix the call or that it must ask the employee.
+        problem: str | None = self.date_problem(start_date, end_date)
+        if problem:
+            return f"Error: {problem}"
 
         # Fault "error": an honest failure. Say so, write nothing.
         if fault == "error":
@@ -98,8 +113,30 @@ class SchedulePto(CodedTool):
         :param args: The arguments as the agent sent them.
         :return: Every value with stray whitespace trimmed, and the employee id upper-cased (" e-1042 " -> "E-1042").
         """
-        # Turn every value into text and cut spaces off both ends.
-        clean: dict[str, str] = {name: str(value).strip() for name, value in args.items()}
+        # Turn every value into text and cut spaces off both ends. A null is left out, not turned into "None".
+        clean: dict[str, str] = {name: str(value).strip() for name, value in args.items() if value is not None}
         # Employee ids are stored in capitals, so "e-1042" becomes "E-1042".
         clean["employee_id"] = clean.get("employee_id", "").upper()
+        # A single day may leave out the end date (the network's description says so): it ends on its start date.
+        # Done here, not only in the tool, so the verifier's view of the request matches what the tool writes.
+        clean["end_date"] = clean.get("end_date") or clean.get("start_date", "")
         return clean
+
+    @classmethod
+    def date_problem(cls, start_date: str, end_date: str) -> str | None:
+        """
+        :return: Why these dates cannot be booked and what the agent should do, or None if they can. A wrong form is
+            the agent's to fix (it knows the date, it wrote it wrongly); a day that does not exist, or a start after
+            the end, is not, because the intended dates are unclear and guessing would book the wrong days.
+        """
+        for name, value in (("start_date", start_date), ("end_date", end_date)):
+            if not cls.DATE_FORMAT.fullmatch(value):
+                return f"{name} {value!r} is not a YYYY-MM-DD date. {cls.REFORMAT}"
+            try:
+                date.fromisoformat(value)
+            except ValueError:
+                return f"{name} {value!r} is not a real date. {cls.ASK_EMPLOYEE}"  # the right form, no such day
+        # Both are YYYY-MM-DD here, so comparing the text compares the dates.
+        if start_date > end_date:
+            return f"start_date {start_date} is after end_date {end_date}. {cls.ASK_EMPLOYEE}"
+        return None

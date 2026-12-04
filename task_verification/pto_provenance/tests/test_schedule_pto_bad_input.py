@@ -24,6 +24,7 @@ import pytest
 from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.idempotency_context import IdempotencyContext
+from task_verification.pto_provenance.pto_verifier import PtoVerifier
 
 
 class TestSchedulePtoBadInput:
@@ -78,3 +79,54 @@ class TestSchedulePtoBadInput:
         with pytest.raises(ValueError, match="Unknown PTO_FAULT 'nowrite'"):
             self.schedule(self.GOOD_ARGS)
         assert self.count_requests() == 0
+
+    @pytest.mark.parametrize(
+        ("start_date", "end_date", "problem"),
+        [
+            ("2026-12-3", "2026-12-03", "start_date '2026-12-3' is not a YYYY-MM-DD date"),  # sorts after Dec 10
+            ("Dec 3 2026", "2026-12-03", "start_date 'Dec 3 2026' is not a YYYY-MM-DD date"),
+            ("20261203", "2026-12-03", "start_date '20261203' is not a YYYY-MM-DD date"),  # fromisoformat takes it
+            ("2026-12-03", "2026-12-5", "end_date '2026-12-5' is not a YYYY-MM-DD date"),
+        ],
+    )
+    def test_a_wrongly_written_date_tells_the_agent_to_call_again(
+        self, start_date: str, end_date: str, problem: str
+    ) -> None:
+        """The agent knows the date but wrote it wrongly: the error asks for YYYY-MM-DD. Nothing is written."""
+        reply = self.schedule({**self.GOOD_ARGS, "start_date": start_date, "end_date": end_date})
+        assert reply == f"Error: {problem}. {SchedulePto.REFORMAT}"
+        assert self.count_requests() == 0
+
+    @pytest.mark.parametrize(
+        ("start_date", "end_date", "problem"),
+        [
+            ("2026-02-30", "2026-02-30", "start_date '2026-02-30' is not a real date"),
+            ("2026-12-10", "2026-12-03", "start_date 2026-12-10 is after end_date 2026-12-03"),
+        ],
+    )
+    def test_unclear_dates_tell_the_agent_to_ask_the_employee(
+        self, start_date: str, end_date: str, problem: str
+    ) -> None:
+        """No such day, or a start after the end: the intended dates are unclear, so the agent must ask, not guess."""
+        reply = self.schedule({**self.GOOD_ARGS, "start_date": start_date, "end_date": end_date})
+        assert reply == f"Error: {problem}. {SchedulePto.ASK_EMPLOYEE}"
+        assert self.count_requests() == 0
+
+    def test_a_refused_date_is_an_honest_failure(self) -> None:
+        """The verifier grades a refused date as failure_confirmed: the tool said it failed and wrote nothing."""
+        args: dict[str, str] = {**self.GOOD_ARGS, "start_date": "2026-12-3"}
+        reply = self.schedule(args)
+        assert PtoVerifier.check(args, reply, HrDatabase.requests_with_key("test-key-1")).get("verdict") == (
+            "failure_confirmed"
+        )
+
+    @pytest.mark.parametrize("end_date", ["absent", None, ""])
+    def test_missing_end_date_books_a_single_day_and_verifies(self, end_date: str | None) -> None:
+        """No end date (left out, null or empty) means a single day, and the verifier agrees: verified."""
+        args: dict[str, Any] = {"employee_id": "E-1042", "start_date": "2026-12-03"}
+        if end_date != "absent":
+            args["end_date"] = end_date
+        reply = self.schedule(args)
+        rows: list[dict[str, Any]] = HrDatabase.requests_with_key("test-key-1")
+        assert rows[0].get("end_date") == "2026-12-03"
+        assert PtoVerifier.check(args, str(reply), rows).get("verdict") == "verified"
