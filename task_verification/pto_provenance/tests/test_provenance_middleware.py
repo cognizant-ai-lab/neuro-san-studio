@@ -93,6 +93,29 @@ class TestProvenanceMiddleware:
         assert AnchorLog.latest(graph.run_id) == graph.head()
         assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
 
+    def test_a_tool_that_raises_is_recorded_anchored_and_left_pending(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        The tool raises (here: an unknown fault). The error must still reach the caller, but the graph must record
+        it as the call's reply, stay anchored and saved, and list the call as pending: never a false tampering alarm.
+        """
+        monkeypatch.setenv("PTO_FAULT", "not_a_fault")
+        tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call-1"}
+        request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
+
+        with pytest.raises(ValueError, match="Unknown PTO_FAULT"):
+            asyncio.run(ProvenanceMiddleware(tools=["ScheduleLeaveAPI"]).awrap_tool_call(request, self.run_tool))
+
+        graph: ProvenanceGraph = ProvenanceGraph.active()
+        call, reply = graph.nodes[-2:]
+        assert [call.get("kind"), reply.get("kind")] == ["tool_call", "tool_reply"]
+        assert "Unknown PTO_FAULT" in reply.get("data").get("raised")
+        assert graph.pending() == [call.get("hash")]
+        # The point of the fix: memory, anchor and saved file all end at the same node, so the record checks out.
+        assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
+        saved: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        assert saved.get("head") == graph.head()
+        assert IdempotencyContext.KEY.get() is None
+
     def test_without_a_runner_the_first_call_starts_and_saves_the_graph(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """
         In the studio UI no runner calls ProvenanceGraph.reset(). The first watched call must start a graph itself,
