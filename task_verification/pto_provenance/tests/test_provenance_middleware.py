@@ -16,6 +16,7 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -107,3 +108,24 @@ class TestProvenanceMiddleware:
         saved: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
         assert saved.get("head") == graph.head()
         assert saved.get("nodes")[-1].get("data").get("verdict") == "verified"
+
+    def test_overlapping_writes_leave_the_anchor_and_the_saved_record_in_step(self) -> None:
+        """
+        neuro-san runs sessions on several threads. Many calls adding nodes and writing out at once must still end
+        with the anchor log, the saved file and the graph all at the same newest node, and the record intact.
+        """
+        graph: ProvenanceGraph = ProvenanceGraph.reset()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for result in [pool.submit(self.add_and_persist, graph, number) for number in range(40)]:
+                result.result()  # re-raises anything a thread raised
+
+        saved: ProvenanceGraph = ProvenanceGraph.load(ProvenanceMiddleware.LIVE_RECORD)
+        assert AnchorLog.latest(graph.run_id) == graph.head() == saved.head()
+        assert saved.intact(anchor=AnchorLog.latest(graph.run_id))
+        assert not list(ProvenanceMiddleware.LIVE_RECORD.parent.glob("*.tmp"))  # no temporary file left behind
+
+    @staticmethod
+    def add_and_persist(graph: ProvenanceGraph, number: int) -> None:
+        """One thread's call: a node on its own employee's branch, then the anchor and the save."""
+        graph.extend(f"E-{number % 4}", "ScheduleLeaveAPI", "tool_call", {"number": number})
+        ProvenanceMiddleware.persist(graph)

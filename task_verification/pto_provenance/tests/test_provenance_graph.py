@@ -14,6 +14,9 @@
 #
 # END COPYRIGHT
 
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import pytest
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 
@@ -88,3 +91,29 @@ class TestProvenanceGraph:
         graph = self.one_verified_call()
         with pytest.raises(ValueError):
             graph.intact(anchor=None)
+
+    def test_threads_adding_at_once_keep_the_chain_intact(self) -> None:
+        """
+        Sessions on different threads share one graph. Each node must still link to the node written just before
+        it, with every node kept and each branch started once.
+        """
+        graph = ProvenanceGraph()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for result in [pool.submit(self.add_call, graph, number) for number in range(200)]:
+                result.result()  # re-raises anything a thread raised
+        assert graph.chain_intact()
+        users: list[str] = [n.get("data").get("user") for n in graph.nodes if n.get("kind") == "user"]
+        assert sorted(users) == ["E-0", "E-1", "E-2", "E-3"]  # each branch started once, not once per thread
+        assert len(graph.nodes) == 1 + 4 * 2 + 200  # the run, a user and an operation per employee, every call
+
+    @staticmethod
+    def add_call(graph: ProvenanceGraph, number: int) -> None:
+        """One thread's tool call, on one of four employees' branches."""
+        graph.extend(f"E-{number % 4}", "ScheduleLeaveAPI", "tool_call", {"number": number})
+
+    def test_save_writes_the_whole_graph_and_no_temporary_file(self, tmp_path: Path) -> None:
+        """save() writes through a temporary file and renames it: the graph loads back whole, nothing is left over."""
+        graph = self.one_verified_call()
+        graph.save(tmp_path / "record.json")
+        assert ProvenanceGraph.load(tmp_path / "record.json").intact(anchor=graph.head())
+        assert [path.name for path in tmp_path.iterdir()] == ["record.json"]
