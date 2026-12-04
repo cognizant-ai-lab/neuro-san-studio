@@ -44,8 +44,10 @@ changes:
   Payroll, Immigration), and the CheckLeaveBalancesAPI and URLProvider tools are removed, and so are the two
   instruction lines that asked for intranet links.
 - **A real tool.** ScheduleLeaveAPI runs `coded_tools/schedule_pto.py`, which writes to the spoof HR database, instead
-  of the example's stub. It takes `employee_id` as an argument, and its dates as YYYY-MM-DD. (Prototype only: a real
-  deployment would take the employee from the signed-in user, not from the agent.)
+  of the example's stub. It takes `employee_id` as an argument, and its dates as YYYY-MM-DD only; no end date means
+  one day. Other forms get an error telling the agent to call again in YYYY-MM-DD, and a date that does not exist
+  or a start after the end gets one telling it to check with the employee. (Prototype only: a real deployment would
+  take the employee from the signed-in user, not from the agent.)
 - **The middleware** is added on AbsenceManagement, watching ScheduleLeaveAPI.
 - **Model and limits.** Claude Haiku 4.5 is set in the network, instead of the shared `config/llm_config.hocon`, and
   `max_steps` and `max_execution_seconds` are added; the original sets neither.
