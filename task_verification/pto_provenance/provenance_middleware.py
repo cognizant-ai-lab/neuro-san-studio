@@ -48,7 +48,8 @@ class ProvenanceMiddleware(AgentMiddleware):
       tool_reply    what the tool told the agent
       verification  what the database shows (PtoVerifier), also linked to its tool_call
     The verdict is not given to the agent: the tool's reply goes back unchanged.
-    If the tool raises, no reply or verification is written; the call stays in graph.pending().
+    If the tool raises, the error is recorded as its reply and the graph is anchored and saved before the error is
+    passed on. No verification is written, so the call stays in graph.pending() (made, but never checked).
     Assumption (not yet checked in a real neuro-san run): the key set here reaches the tool through the ContextVar.
     If it does not, the tool raises "No idempotency key", so the failure is loud, not silent.
     """
@@ -100,6 +101,14 @@ class ProvenanceMiddleware(AgentMiddleware):
         token = IdempotencyContext.KEY.set(key)
         try:
             result: ToolMessage | Command[Any] = await handler(request)
+        except Exception as error:
+            # Not handled here: recorded, then raised again unchanged. Without this, the graph would end at a
+            # tool_call that was never anchored or saved, and an untouched record would fail its own check.
+            graph.extend(
+                user, name, "tool_reply", {"idempotency_key": key, "raised": f"{type(error).__name__}: {error}"}
+            )
+            await asyncio.to_thread(self.persist, graph)
+            raise
         finally:
             IdempotencyContext.KEY.reset(token)
 
