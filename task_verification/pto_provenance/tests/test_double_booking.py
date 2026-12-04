@@ -98,17 +98,32 @@ class TestDoubleBooking:
         assert result.get("verdict") == "failure_confirmed"
 
     def test_query_finds_only_earlier_bookings_by_other_calls(self) -> None:
-        """The SQL looks back, not forward, and never counts the call's own rows (as with the duplicate fault)."""
-        HrDatabase.add_request("key-a", "E-1042", "2026-12-01", "2026-12-05")  # request_id 1: overlaps, earlier
-        HrDatabase.add_request("key-b", "E-1042", "2026-12-10", "2026-12-12")  # 2: other days
-        HrDatabase.add_request("key-c", "E-2077", "2026-12-03", "2026-12-03")  # 3: other employee
-        HrDatabase.add_request("key-d", "E-1042", "2026-12-03", "2026-12-03")  # 4: the call being checked
-        HrDatabase.add_request("key-d", "E-1042", "2026-12-03", "2026-12-03")  # 5: its own duplicate row
-        HrDatabase.add_request("key-e", "E-1042", "2026-12-03", "2026-12-03")  # 6: overlaps, but later
+        """
+        The overlap query on its own, against a real database. The call being checked is key-d: E-1042 on Dec 3,
+        written twice (the duplicate fault). Around it are bookings that each break exactly one of the query's rules,
+        so if any rule were missing from the SQL, its row would be found too. Only row 1 meets them all.
+        """
+        # request_id, as the fresh database numbers them   rule it tests
+        HrDatabase.add_request("key-a", "E-1042", "2026-12-01", "2026-12-05")  # 1  meets every rule: must be found
+        HrDatabase.add_request("key-b", "E-1042", "2026-12-10", "2026-12-12")  # 2  shares no day with Dec 3
+        HrDatabase.add_request("key-c", "E-2077", "2026-12-03", "2026-12-03")  # 3  another employee
+        HrDatabase.add_request("key-d", "E-1042", "2026-12-03", "2026-12-03")  # 4  the call being checked
+        HrDatabase.add_request("key-d", "E-1042", "2026-12-03", "2026-12-03")  # 5  its own duplicate: not a conflict
+        HrDatabase.add_request("key-e", "E-1042", "2026-12-03", "2026-12-03")  # 6  written after the call started
 
-        found = HrDatabase.overlapping_requests(HrDatabase.requests_with_key("key-d"), "key-d")
+        this_call: list[dict[str, Any]] = HrDatabase.requests_with_key("key-d")  # rows 4 and 5
+        found: list[dict[str, Any]] = HrDatabase.overlapping_requests(this_call, "key-d")
+
         assert [row.get("request_id") for row in found] == [1]
-        assert [row.get("request_id") for row in HrDatabase.overlapping_requests([], "key-x")] == []
+
+    def test_a_call_that_wrote_nothing_has_no_overlaps(self) -> None:
+        """
+        A call that wrote no row (no_write, or an honest error) cannot double-book. The query gets an empty list of
+        rows and must return no overlaps rather than fail. The key is required but plays no part here.
+        """
+        HrDatabase.add_request("key-a", "E-1042", "2026-12-03", "2026-12-03")  # a booking it could have clashed with
+
+        assert HrDatabase.overlapping_requests([], "key-of-a-call-that-wrote-nothing") == []
 
     def test_second_identical_booking_is_caught_end_to_end(self) -> None:
         """The demo's case: the same request twice. The first verifies; the second is a double booking."""
