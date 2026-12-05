@@ -93,6 +93,33 @@ class TestProvenanceMiddleware:
         assert AnchorLog.latest(graph.run_id) == graph.head()
         assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
 
+    @staticmethod
+    async def failing_layer(request: ToolCallRequest) -> ToolMessage:
+        """Stands in for a failure outside the tool (langchain, another middleware); neuro-san catches the tool's."""
+        raise RuntimeError("tool node failed")
+
+    def test_a_call_that_raises_outside_the_tool_is_recorded_and_left_pending(self) -> None:
+        """
+        neuro-san turns an exception inside a coded tool into an "Error: …" reply, so the middleware sees that as an
+        honest error. An exception from the layers around the tool does reach it: the middleware must record it as
+        the call's reply, keep the graph anchored and saved, leave the call pending, and pass the error on.
+        """
+        tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call-1"}
+        request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
+
+        with pytest.raises(RuntimeError, match="tool node failed"):
+            asyncio.run(ProvenanceMiddleware(tools=["ScheduleLeaveAPI"]).awrap_tool_call(request, self.failing_layer))
+
+        graph: ProvenanceGraph = ProvenanceGraph.active()
+        call, reply = graph.nodes[-2:]
+        assert [call.get("kind"), reply.get("kind")] == ["tool_call", "tool_reply"]
+        assert reply.get("data").get("raised") == "RuntimeError: tool node failed"
+        assert graph.pending() == [call.get("hash")]
+        assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
+        saved: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        assert saved.get("head") == graph.head()
+        assert IdempotencyContext.KEY.get() is None
+
     def test_without_a_runner_the_first_call_starts_and_saves_the_graph(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """
         In the studio UI no runner calls ProvenanceGraph.reset(). The first watched call must start a graph itself,

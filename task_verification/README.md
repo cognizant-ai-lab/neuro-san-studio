@@ -157,6 +157,8 @@ Things to know:
   the agent asked for what the employee wanted, or that the agent's final message matches the verdict.
 - **The employee comes from the agent.** The employee ID is a tool argument, so an agent acting for one employee could
   book another and the booking would still verify. A deployment would take it from the signed-in user.
-- **A crashing tool leaves its call unverified.** The graph lists such a call as made but never checked.
+- **A crashing tool looks like an honest failure.** neuro-san turns an exception inside a coded tool into an
+  "Error: …" reply, so a crash that wrote nothing is graded `failure_confirmed`. (A failure outside the tool leaves
+  its call unverified: the graph lists it as made but never checked.)
 - **Branch pointers are not checked.** The graph's lookup table of each branch's newest node is not covered by the
   hashes, and the integrity check does not rebuild it yet.
