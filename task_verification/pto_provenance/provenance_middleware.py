@@ -48,10 +48,12 @@ class ProvenanceMiddleware(AgentMiddleware):
       tool_reply    what the tool told the agent
       verification  what the database shows (PtoVerifier), also linked to its tool_call
     The verdict is not given to the agent: the tool's reply goes back unchanged.
-    If the tool raises, the error is recorded as its reply and the graph is anchored and saved before the error is
-    passed on. No verification is written, so the call stays in graph.pending() (made, but never checked).
+    An exception inside the tool never reaches here: neuro-san turns it into an "Error: …" reply, verified like any
+    honest error. An exception from the layers around the tool (langchain, another middleware) does: it is recorded
+    as the call's reply and the graph is anchored and saved before it is passed on. No verification is written, so
+    the call stays in graph.pending() (made, but never checked).
     Assumption (not yet checked in a real neuro-san run): the key set here reaches the tool through the ContextVar.
-    If it does not, the tool raises "No idempotency key", so the failure is loud, not silent.
+    If it does not, the tool's reply is "Error: No idempotency key…" and nothing is booked, so the failure shows.
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
