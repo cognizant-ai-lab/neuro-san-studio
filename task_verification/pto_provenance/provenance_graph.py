@@ -131,10 +131,16 @@ class ProvenanceGraph:
 
     def pending(self) -> list[str]:
         """:return: Hashes of tool_call nodes that no verification points to yet (made, but not yet checked)."""
-        # Collect everything that some verification node links to...
-        checked: set[str] = {p for n in self.nodes if n.get("kind") == "verification" for p in n.get("parents")}
+        # Collect the call each verification checked: not all its parents, because its branch parent can be
+        # another call that started while this one was being checked...
+        checked: set[str] = {self.checked_call(n) for n in self.nodes if n.get("kind") == "verification"}
         # ...then list the tool calls that are not in that set.
         return [n.get("hash") for n in self.nodes if n.get("kind") == "tool_call" and n.get("hash") not in checked]
+
+    @staticmethod
+    def checked_call(verification: dict[str, Any]) -> str:
+        """:return: The hash of the tool_call a verification checked: its last parent (extend's also=[call])."""
+        return verification.get("parents")[-1]
 
     def intact(self, anchor: str) -> bool:
         """
