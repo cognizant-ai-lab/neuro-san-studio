@@ -55,6 +55,17 @@ class TestProvenanceGraph:
         graph.extend("E-1042", "ScheduleLeaveAPI", "verification", {"verdict": "verified"}, also=[call])
         assert graph.pending() == []
 
+    def test_a_verification_checks_only_its_own_call(self) -> None:
+        """
+        Two calls for the same employee overlap: B's call lands before A's verification, so it becomes that
+        verification's branch parent. B must stay pending: only the call a verification names is checked.
+        """
+        graph = ProvenanceGraph()
+        call_a = graph.extend("E-1042", "ScheduleLeaveAPI", "tool_call", {"args": {}})
+        call_b = graph.extend("E-1042", "ScheduleLeaveAPI", "tool_call", {"args": {}})
+        graph.extend("E-1042", "ScheduleLeaveAPI", "verification", {"verdict": "verified"}, also=[call_a])
+        assert graph.pending() == [call_b]
+
     def test_untouched_graph_is_intact(self) -> None:
         """No tampering: intact, with and without the anchor."""
         graph = self.one_verified_call()
