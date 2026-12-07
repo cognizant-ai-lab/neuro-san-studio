@@ -51,7 +51,8 @@ class VerifierConsole:
 
     def __init__(self) -> None:
         """Nothing drawn yet."""
-        self.drawn: tuple[str | None, str] | None = None  # (record head, fault) on screen, to redraw only on change
+        # (record head, anchor, unreadable-record error, fault) on screen, to redraw only on change
+        self.drawn: tuple[str | None, str | None, str | None, str] | None = None
 
     def start(self) -> None:
         """A clean slate for the demo: an empty database, no fault, and no old record on screen."""
@@ -82,20 +83,30 @@ class VerifierConsole:
     def refresh(self) -> None:
         """Read the saved record and redraw the screen if anything changed."""
         graph: ProvenanceGraph | None = None
+        unreadable: str | None = None
         if ProvenanceMiddleware.LIVE_RECORD.exists():
             try:
                 graph = ProvenanceGraph.load(ProvenanceMiddleware.LIVE_RECORD)
-            except json.JSONDecodeError:
+            except json.JSONDecodeError as error:
                 # Not a half-written file: save() is atomic, so the file was corrupted or replaced by hand.
-                # Known gap (review finding 3): the last screen stays up instead of reporting it.
-                return
-        state: tuple[str | None, str] = (graph.head() if graph else None, FaultSwitch.current())
+                unreadable = str(error)
+        # The anchor is watched too: deleting or editing the anchor log alone must change the screen.
+        anchor: str | None = AnchorLog.latest(graph.run_id) if graph else None
+        state: tuple[str | None, str | None, str | None, str] = (
+            graph.head() if graph else None,
+            anchor,
+            unreadable,
+            FaultSwitch.current(),
+        )
         if state != self.drawn:
             self.drawn = state
-            print("\033[2J\033[H" + self.render(graph), end="", flush=True)  # clear the screen, then draw
+            print("\033[2J\033[H" + self.render(graph, unreadable), end="", flush=True)  # clear the screen, then draw
 
-    def render(self, graph: ProvenanceGraph | None) -> str:
-        """:return: The whole screen as text: the fault legend, the record check, then one block per call."""
+    def render(self, graph: ProvenanceGraph | None, unreadable: str | None = None) -> str:
+        """
+        :param unreadable: Why the saved record could not be read, if it could not.
+        :return: The whole screen as text: the fault legend, the record check, then one block per call.
+        """
         lines: list[str] = [
             f"{self.BOLD}PTO VERIFIER{self.RESET}  {self.DIM}separate process: reads the saved record"
             f" and the HR database, never talks to the agent{self.RESET}",
@@ -109,6 +120,9 @@ class VerifierConsole:
                 f"{mark}{key} {fault:<15}{self.RESET}{self.DIM}{FaultSwitch.DESCRIPTIONS.get(fault)}{self.RESET}"
             )
         lines.append("")
+        if unreadable:
+            lines.append(f"{self.RED}RECORD UNREADABLE: {unreadable}{self.RESET}")
+            return "\n".join(lines) + "\n"
         if graph is None:
             lines.append("Waiting for the first ScheduleLeaveAPI call...")
             return "\n".join(lines) + "\n"
@@ -131,8 +145,10 @@ class VerifierConsole:
         """:return: The lines for one call: asked, tool said, database, verdict, and the re-check."""
         data: dict[str, Any] = verification.get("data", {})
         key: str = data.get("idempotency_key")
-        # A verification's last parent is the tool_call it checked; its tool_reply carries the same key.
-        call: dict[str, Any] = next(n for n in graph.nodes if n.get("hash") == verification.get("parents")[-1])
+        # The tool_call this verification checked; its tool_reply carries the same key.
+        call: dict[str, Any] = next(
+            n for n in graph.nodes if n.get("hash") == ProvenanceGraph.checked_call(verification)
+        )
         reply: str = next(
             n.get("data").get("reply")
             for n in graph.nodes
