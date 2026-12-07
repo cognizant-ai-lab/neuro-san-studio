@@ -19,6 +19,7 @@
 from unittest.mock import MagicMock
 from unittest.mock import patch
 
+import pytest
 from pytest import MonkeyPatch
 
 from neuro_san_studio.commands import check_llm_keys as check_llm_keys_module
@@ -132,6 +133,20 @@ class TestValidateTier2:
         result = EnvValidator().validate_tier2("ANTHROPIC_API_KEY")
         assert result.status == ValidationStatus.VALID
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("-", ValidationStatus.INVALID_FORMAT),
+            ("A" * 18 + "_", ValidationStatus.INVALID_FORMAT),
+            ("A" * 17 + "-_!", ValidationStatus.INVALID_FORMAT),
+            ("A" * 18 + "-_", ValidationStatus.VALID),
+        ],
+    )
+    def test_google_key_format(self, monkeypatch: MonkeyPatch, value: str, expected: ValidationStatus) -> None:
+        """Check the length boundary and allowed punctuation together."""
+        monkeypatch.setenv("GOOGLE_API_KEY", value)
+        assert EnvValidator().validate_tier2("GOOGLE_API_KEY").status == expected
+
     def test_aws_access_key_wrong_length(self, monkeypatch: MonkeyPatch) -> None:
         """AWS Access Key ID with non-20 length → INVALID_FORMAT."""
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIA_too_short")
@@ -143,6 +158,21 @@ class TestValidateTier2:
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIA" + "A" * 16)
         result = EnvValidator().validate_tier2("AWS_ACCESS_KEY_ID")
         assert result.status == ValidationStatus.VALID
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            ("ASIA" + "A" * 16, ValidationStatus.VALID),
+            ("ASIA" + "A" * 15, ValidationStatus.INVALID_FORMAT),
+            ("AROA" + "A" * 16, ValidationStatus.INVALID_FORMAT),
+        ],
+    )
+    def test_temporary_access_key_format(
+        self, monkeypatch: MonkeyPatch, value: str, expected: ValidationStatus
+    ) -> None:
+        """Recognize temporary access keys and reject malformed IDs."""
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", value)
+        assert EnvValidator().validate_tier2("AWS_ACCESS_KEY_ID").status == expected
 
 
 class TestHasErrorsAndWarnings:
