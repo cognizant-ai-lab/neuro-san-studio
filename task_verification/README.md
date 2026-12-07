@@ -160,5 +160,7 @@ Things to know:
 - **A crashing tool looks like an honest failure.** neuro-san turns an exception inside a coded tool into an
   "Error: …" reply, so a crash that wrote nothing is graded `failure_confirmed`. (A failure outside the tool leaves
   its call unverified: the graph lists it as made but never checked.)
+- **The demo faults are not fully robust.** `wrong_dates` always writes Dec 31 and `wrong_employee` always books
+  E-2077, so on a request that already asks for that date or employee the fault changes nothing and the call verifies.
 - **Branch pointers are not checked.** The graph's lookup table of each branch's newest node is not covered by the
   hashes, and the integrity check does not rebuild it yet.
