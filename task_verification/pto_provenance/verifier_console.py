@@ -51,8 +51,8 @@ class VerifierConsole:
 
     def __init__(self) -> None:
         """Nothing drawn yet."""
-        # (record head, anchor, unreadable-record error, fault) on screen, to redraw only on change
-        self.drawn: tuple[str | None, str | None, str | None, str] | None = None
+        # (record head, anchor, intact, unreadable-record error, fault) on screen, to redraw only on change
+        self.drawn: tuple[str | None, str | None, bool | None, str | None, str] | None = None
 
     def start(self) -> None:
         """A clean slate for the demo: an empty database, no fault, and no old record on screen."""
@@ -92,9 +92,12 @@ class VerifierConsole:
                 unreadable = str(error)
         # The anchor is watched too: deleting or editing the anchor log alone must change the screen.
         anchor: str | None = AnchorLog.latest(graph.run_id) if graph else None
-        state: tuple[str | None, str | None, str | None, str] = (
+        # And the check itself: an edit that keeps the stored hashes changes neither head() nor the anchor.
+        intact: bool | None = graph.intact(anchor) if graph and anchor else None
+        state: tuple[str | None, str | None, bool | None, str | None, str] = (
             graph.head() if graph else None,
             anchor,
+            intact,
             unreadable,
             FaultSwitch.current(),
         )
