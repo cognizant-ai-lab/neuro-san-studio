@@ -242,4 +242,61 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
         }
     },
 
+    # Lists the entries of a local directory with allow/block-list access control.
+    # See toolbox_info.hocon for the full operator-configuration notes: access
+    # control (allowed_paths etc.) is operator-supplied via `args` and is
+    # intentionally not exposed in the schema below; without `allowed_paths`
+    # the tool refuses every call (deny-by-default).
+    "list_directory": {
+        "class": "neuro_san_studio.coded_tools.file_management.list_directory.ListDirectory",
+        "description": "Lists the files and subdirectories of a local directory (name, type, size), sorted by name. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists. Entries outside the allowed scope are omitted from the listing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "directory_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the directory to list."
+                },
+                "include_hidden": {
+                    "type": "boolean",
+                    "description": "Set true to include dotfiles and dot-directories. Defaults to false."
+                },
+                "max_entries": {
+                    "type": "int",
+                    "description": "Maximum number of entries to return. Defaults to 500; values above 10000 are rejected. The result's truncated flag reports whether more entries exist beyond the cap."
+                }
+            },
+            "required": ["directory_path"]
+        }
+    },
+
+    # Copies a local file to a new path with allow/block-list access control.
+    # See toolbox_info.hocon for the full operator-configuration notes: access
+    # control (allowed_paths etc.) is operator-supplied via `args`, applies to
+    # both the source and the destination, and is intentionally not exposed in
+    # the schema below; without `allowed_paths` the tool refuses every call
+    # (deny-by-default).
+    "copy_file": {
+        "class": "neuro_san_studio.coded_tools.file_management.copy_file.CopyFile",
+        "description": "Copies one local file to a new path, like cp, and leaves the source unchanged. The copy keeps the source's permissions and timestamps. Access is restricted by operator-configured allow/block lists for paths and extensions, checked on both the source and the destination; the LLM cannot influence those lists. Replacing an existing file requires an explicit opt-in flag.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the file to copy. Must be a regular file of at most 10 MB."
+                },
+                "destination_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path of the new file, including its file name. Its parent directory must exist. To copy into a directory, give the directory path followed by the file name."
+                },
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "Set true to replace an existing file at destination_path. Defaults to false; copying onto an existing file without it fails with file_already_exists."
+                }
+            },
+            "required": ["source_path", "destination_path"]
+        }
+    },
+
 }
