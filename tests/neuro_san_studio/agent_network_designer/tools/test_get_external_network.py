@@ -235,9 +235,9 @@ class TestGetExternalNetwork(TestCase):
 
         self.assertEqual(result, self.descriptions)
 
-    def test_a_manifest_rewrite_in_the_same_timestamp_tick_changes_the_fingerprint(self) -> None:
+    def test_a_manifest_rewrite_in_the_same_timestamp_tick_is_read_again(self) -> None:
         """
-        A manifest rewrite that keeps the modification time but changes the size gives a new fingerprint, even on a
+        A manifest rewrite that keeps the modification time but changes the size is read on the next call, even on a
         static server, where the time bucket never rolls.
         """
         folder: Path = Path(tempfile.mkdtemp())
@@ -251,12 +251,11 @@ class TestGetExternalNetwork(TestCase):
 
         manifest.write_bytes(b'{"alpha.hocon": true}')
         os.utime(manifest, ns=(MODIFICATION_TIME_NS, MODIFICATION_TIME_NS))
-        # pylint: disable-next=protected-access
-        before: tuple[Any, ...] = GetExternalNetwork._manifest_fingerprint()
+        before: list[str] = asyncio.run(GetExternalNetwork.get_external_network_names())
 
         manifest.write_bytes(b'{"alpha.hocon": true, "beta.hocon": true}')
         os.utime(manifest, ns=(MODIFICATION_TIME_NS, MODIFICATION_TIME_NS))
-        # pylint: disable-next=protected-access
-        after: tuple[Any, ...] = GetExternalNetwork._manifest_fingerprint()
+        after: list[str] = asyncio.run(GetExternalNetwork.get_external_network_names())
 
-        self.assertNotEqual(after, before)
+        self.assertEqual(before, ["/alpha"])
+        self.assertEqual(after, ["/alpha", "/beta"])

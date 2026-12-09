@@ -103,8 +103,10 @@ class GetExternalNetwork(CodedTool):
         go stale:
 
         * the resolved path — an env-var change takes effect on the next read;
-        * the manifest file's modification_time and size — a direct edit invalidates immediately,
-          and a missing manifest (None) self-heals the moment the file appears;
+        * the manifest file's modification_time and size — an edit that changes either one invalidates
+          immediately, and a missing manifest (None) self-heals the moment the file appears. A same-size
+          rewrite in the same timestamp tick as the last read is picked up only when the time bucket
+          below rolls;
         * a time bucket that rolls once per manifest-update period (see
           _manifest_update_period_seconds) — the manifest composes other
           manifests via `include` (notably registries/generated/manifest.hocon,

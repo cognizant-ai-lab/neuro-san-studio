@@ -114,10 +114,10 @@ class GetMcpTool(CodedTool):
 
         * the resolved path — an env-var change or the cwd-scaffolded file
           appearing takes effect on the next read;
-        * the file's modification_time and size — a direct edit invalidates
-          immediately, even one that finishes in the same timestamp tick as a
-          read of the half-written file, and a missing file (None) self-heals
-          the moment it appears.
+        * the file's modification_time and size — an edit that changes either
+          one invalidates immediately, and a missing file (None) self-heals the
+          moment it appears. A rewrite in the same timestamp tick as the last
+          read is seen only when it changes the file's size.
 
         Two changes are invisible to this probe: HOCON `${...}` references
         inside the file resolve against the environment at parse time, so

@@ -142,7 +142,7 @@ class SharedProcessCache(Generic[CachedValue]):
         A changed path, an edited file and a file that appears all count as a
         new version. The size tells two versions apart when a rewrite lands in
         the same timestamp tick, which file systems with coarse timestamps
-        allow.
+        allow. A rewrite in that tick that keeps the same size is not seen.
 
         :param path: The file the value is read from.
         :return: (path, (st_mtime_ns, st_size)), or (path, None) when the file
