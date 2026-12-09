@@ -26,6 +26,9 @@ get_external_network needs, so the suite still collects everywhere.
 
 import asyncio
 import os
+import shutil
+import tempfile
+from pathlib import Path
 from typing import Any
 from unittest import TestCase
 from unittest import mock
@@ -42,6 +45,9 @@ from neuro_san_studio.agent_network_designer.common.shared_process_cache import 
 from neuro_san_studio.agent_network_designer.tools.get_external_network import GetExternalNetwork  # noqa: E402
 
 EXTERNAL_NETWORK_NAMES: list[str] = ["/alpha", "/beta"]
+
+# One modification time, so a rewrite with it is visible to the fingerprint only through the file's size.
+MODIFICATION_TIME_NS: int = 1_700_000_000_000_000_000
 
 
 class TestGetExternalNetwork(TestCase):
@@ -228,3 +234,28 @@ class TestGetExternalNetwork(TestCase):
             result: dict[str, Any] = asyncio.run(GetExternalNetwork().async_invoke(args, {}))
 
         self.assertEqual(result, self.descriptions)
+
+    def test_a_manifest_rewrite_in_the_same_timestamp_tick_is_read_again(self) -> None:
+        """
+        A manifest rewrite that keeps the modification time but changes the size is read on the next call, even on a
+        static server, where the time bucket never rolls.
+        """
+        folder: Path = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        manifest: Path = folder / "manifest.hocon"
+        settings: dict[str, str] = {
+            "AGENT_NETWORK_DESIGNER_MANIFEST_FILE": str(manifest),
+            "AGENT_MANIFEST_UPDATE_PERIOD_SECONDS": "0",
+        }
+        self.enterContext(mock.patch.dict(os.environ, settings))
+
+        manifest.write_bytes(b'{"alpha.hocon": true}')
+        os.utime(manifest, ns=(MODIFICATION_TIME_NS, MODIFICATION_TIME_NS))
+        before: list[str] = asyncio.run(GetExternalNetwork.get_external_network_names())
+
+        manifest.write_bytes(b'{"alpha.hocon": true, "beta.hocon": true}')
+        os.utime(manifest, ns=(MODIFICATION_TIME_NS, MODIFICATION_TIME_NS))
+        after: list[str] = asyncio.run(GetExternalNetwork.get_external_network_names())
+
+        self.assertEqual(before, ["/alpha"])
+        self.assertEqual(after, ["/alpha", "/beta"])
