@@ -21,6 +21,7 @@ from typing import Any
 from apps.task_verification.hr_database_view import HrDatabaseView
 from apps.task_verification.record_check import RecordCheck
 from task_verification.pto_provenance.anchor_log import AnchorLog
+from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.fault_switch import FaultSwitch
 from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
@@ -144,7 +145,9 @@ class DemoSnapshot:
             "time": verification.get("time"),
             "hash": verification.get("hash"),
             "key": key,
-            "asked": args,
+            # The request as the tool and the verifier read it (a missing end date is the start date), so the page
+            # compares the database against what was checked, as the terminal verifier does.
+            "asked": SchedulePto.normalize(args),
             "reply": reply,
             "rows": rows,
             "verdict": data.get("verdict"),
