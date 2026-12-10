@@ -116,7 +116,37 @@ END COPYRIGHT
                     <button class="button danger" id="tamper-rewrite" type="button">Edit verdict + rehash</button>
                     <button class="button ghost" id="restore" type="button">Restore</button>
                 </div>
+                <div class="record-view-bar">
+                    <div class="view-switch" role="group" aria-label="Record view">
+                        <button type="button" id="view-list" aria-pressed="true">List</button>
+                        <button type="button" id="view-graph" aria-pressed="false">Graph</button>
+                    </div>
+                    <label class="show-prev" id="show-prev-wrap" hidden>
+                        <input type="checkbox" id="show-prev"> Timeline links (prev)
+                    </label>
+                </div>
                 <ol class="chain" id="chain"><li class="empty">Empty.</li></ol>
+                <div class="record-graph" id="record-graph-wrap" hidden>
+                    <div class="record-graph-scroll">
+                        <svg id="record-graph" role="group" aria-label="Provenance graph"></svg>
+                    </div>
+                    <div class="graph-legend">
+                        <span><span class="legend-dot k-run"></span>run</span>
+                        <span><span class="legend-dot k-user"></span>user</span>
+                        <span><span class="legend-dot k-operation"></span>operation</span>
+                        <span><span class="legend-dot k-tool_call"></span>tool_call</span>
+                        <span><span class="legend-dot k-tool_reply"></span>tool_reply</span>
+                        <span><span class="legend-dot square k-verification verdict-verified"></span>verified</span>
+                        <span><span class="legend-dot square k-verification verdict-failure_confirmed"></span>
+                            honest failure</span>
+                        <span><span class="legend-dot square k-verification verdict-not_verified"></span>
+                            not verified</span>
+                        <span><span class="legend-line"></span>branch link</span>
+                        <span><span class="legend-line checks"></span>checks its call</span>
+                        <span><span class="legend-line prev"></span>timeline (prev)</span>
+                    </div>
+                    <div class="graph-tip" id="graph-tip" hidden></div>
+                </div>
                 <div class="node-editor" id="node-editor" hidden>
                     <div class="editor-head"><strong id="editor-title"></strong><code id="editor-links"></code></div>
                     <label for="editor-data" class="visually-hidden">Node contents</label>

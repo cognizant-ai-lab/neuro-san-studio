@@ -514,6 +514,73 @@ textarea {
 
 .chain .anchor-tag { font-family: var(--font); font-weight: 600; font-size: 0.7rem; color: var(--navy); background: var(--cyan); padding: 1px 6px; border-radius: 4px; }
 
+/* ---------- Record: list or graph view ---------- */
+.record-view-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.view-switch { display: inline-flex; border: 1px solid var(--blue); border-radius: 6px; overflow: hidden; }
+.view-switch button {
+    border: 0; background: var(--surface); color: var(--blue); font: 600 0.8rem var(--font); padding: 5px 14px;
+    cursor: pointer;
+}
+.view-switch button[aria-pressed="true"] { background: var(--blue); color: #ffffff; }
+.show-prev { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+
+/* Each kind's colors, shared by the graph's nodes and its legend. Verifications take their verdict's color. */
+.k-run { --k-fill: var(--navy); --k-stroke: var(--navy); }
+.k-user { --k-fill: var(--blue-dark); --k-stroke: var(--navy); }
+.k-operation { --k-fill: var(--cyan); --k-stroke: var(--navy); }
+.k-tool_call { --k-fill: var(--surface); --k-stroke: var(--navy); }
+.k-tool_reply { --k-fill: var(--tint); --k-stroke: var(--blue); }
+.k-verification { --k-fill: var(--muted); --k-stroke: var(--navy); }
+.k-verification.verdict-verified { --k-fill: var(--good); }
+.k-verification.verdict-failure_confirmed { --k-fill: var(--honest); }
+.k-verification.verdict-not_verified { --k-fill: var(--bad); }
+
+.record-graph { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.record-graph-scroll { overflow-x: auto; }
+#record-graph { display: block; }
+#record-graph .lane { stroke: var(--line); stroke-width: 1; }
+#record-graph .lane-label { fill: var(--muted); font: 600 11px var(--font); }
+#record-graph .gedge { fill: none; stroke: var(--input-line); stroke-width: 2; }
+#record-graph .gedge.checks { stroke: var(--navy); stroke-dasharray: 5 4; }
+#record-graph .gedge.prev { stroke: var(--input-line); stroke-width: 1.5; stroke-dasharray: 2 3; }
+#record-graph .gedge.lit { stroke: var(--blue); stroke-width: 3; }
+#record-graph .gedge.checks.lit { stroke: var(--navy); }
+#record-graph .gnode { cursor: pointer; outline: none; }
+#record-graph .dot { fill: var(--k-fill); stroke: var(--k-stroke); stroke-width: 2; }
+#record-graph .gnode:hover .dot, #record-graph .gnode:focus-visible .dot { stroke-width: 3.5; }
+#record-graph .ring { fill: none; stroke-width: 2.5; }
+#record-graph .ring.broken { stroke: var(--bad); stroke-dasharray: 4 3; }
+#record-graph .ring.selected { stroke: var(--blue); }
+#record-graph .anchor-label { fill: var(--navy); font: 600 10px var(--font); text-anchor: middle; }
+
+.graph-legend {
+    display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 12px; border-top: 1px solid var(--line);
+    font-size: 0.75rem; color: var(--muted);
+}
+.legend-dot {
+    display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -2px; border-radius: 50%;
+    background: var(--k-fill); border: 2px solid var(--k-stroke);
+}
+.legend-dot.square { border-radius: 3px; }
+.legend-line {
+    display: inline-block; width: 22px; margin-right: 5px; vertical-align: middle; border-top: 2px solid var(--input-line);
+}
+.legend-line.checks { border-top: 2px dashed var(--navy); }
+.legend-line.prev { border-top: 2px dotted var(--input-line); }
+
+.graph-tip {
+    /* Fixed, not absolute: it must never change a scroll area's size (a scrollbar appearing moved the graph under
+       the mouse, which hid the tip, which removed the scrollbar: a flicker loop). */
+    position: fixed; z-index: 5; transform: translateX(-50%); min-width: 260px; max-width: 340px;
+    padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: var(--shadow); font-size: 0.8rem; pointer-events: none;
+}
+.graph-tip .tip-head { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
+.graph-tip .tip-head strong { color: var(--ink); }
+.graph-tip .tip-label { margin: 4px 0 6px; }
+.graph-tip .tip-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 6px; color: var(--muted); }
+.graph-tip code { font-family: var(--mono); font-size: 0.75rem; color: var(--ink); }
+
 /* ---------- Toast ---------- */
 .toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);

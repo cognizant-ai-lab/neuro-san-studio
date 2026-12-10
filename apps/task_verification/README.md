@@ -29,7 +29,7 @@ ScheduleLeaveAPI call. The app is specific to that chain for now.
 | Live Progress | Which agents are working on the current message. |
 | Requests | One card per PTO call: what was asked, what the tool said, what the database holds, and the verdict. |
 | Fault Switch | Makes the scheduling tool fake one fault (see the prototype's README). |
-| Provenance Record | The hash-linked record. Check Session runs the integrity check; the forgery controls rewrite it. |
+| Provenance Record | The hash-linked record, as a list or a graph. Check Session checks it; forgery buttons edit it. |
 | HR Database | The spoof HR database, live. Rows can be edited, added or deleted by hand; Restore DB puts it back. |
 
 Reset Demo empties the database, clears the fault, and asks the agent server to start a fresh record.
