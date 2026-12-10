@@ -127,10 +127,10 @@ Return what the tool returns, formatted in markdown.
                         },
                         "end_date": {
                             "type": "string",
-                            "description": "The end date of the leave, YYYY-MM-DD"
+                            "description": "The end date of the leave, YYYY-MM-DD; leave it out for a single day"
                         }
                     },
-                    "required": ["employee_id", "start_date", "end_date"]
+                    "required": ["employee_id", "start_date"]
                 }
             },
             "class": "task_verification.pto_provenance.coded_tools.schedule_pto.SchedulePto"
