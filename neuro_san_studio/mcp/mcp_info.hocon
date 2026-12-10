@@ -68,6 +68,20 @@
         "tools": ["firecrawl_search", "firecrawl_scrape", "firecrawl_parse"]
     },
 
+    # Uncomment this section to use the Floo MCP server.
+    # Floo lets an agent build and run production web apps: hosting, Postgres, auth, scheduled
+    # jobs and storage, managed through MCP. Make sure to set the environment variable FLOO_KEY
+    # with a valid Floo API key. No "tools" list is set, so every tool the server exposes for
+    # your connection is loaded.
+    # Docs: https://getfloo.com/docs/guides/mcp
+    # "https://api.getfloo.com/mcp": {
+    #     "http_headers": {
+    #        # FLOO_KEY is an environment variable that should contain a valid Floo API key.
+    #        # "${...}" syntax will substitute the value of the environment variable at runtime.
+    #         "Authorization": "Bearer "${FLOO_KEY}
+    #     },
+    # },
+
     # World Clock Pro MCP — current time, time zone conversion and daylight saving time (DST) facts from the
     # IANA time zone database, so agents look up the date, time and UTC offset instead of guessing them.
     # Free, public and read-only; no API key required. No rate limits are published, but the terms welcome

@@ -69,6 +69,11 @@
     # list in that mcp_info.hocon entry controls which Firecrawl tools the agent sees.
     "tools/firecrawl_search.hocon": true,
 
+    # Floo app building and deployment via the hosted Floo MCP server. Requires a Floo API key:
+    # set FLOO_KEY and uncomment the header in mcp_info.hocon. Disabled by default because it
+    # needs that key. See docs/examples/tools/floo_mcp_streamable_http.md.
+    "tools/floo_mcp_streamable_http.hocon": false,
+
     # Official macroeconomic data via the hosted FXMacroData MCP server. Works with no API key for US data
     # (USD announcements for the most recent 90 days, USD release calendar, Federal Reserve press releases,
     # FX market sessions). Set FXMACRODATA_API_KEY and uncomment the header in mcp_info.hocon for the other
