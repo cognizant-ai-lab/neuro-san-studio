@@ -11,7 +11,9 @@ Neuro SAN offers search capability via the following search engines:
 7. [OpenAI Search](#openai-search) — Web search via OpenAI's search tool
 8. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
 9. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
-10. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
+10. [WebRouter Search](#webrouter-search) — Self-hosted search and page extraction that falls back across several
+    providers' keyless tiers, via the WebRouter MCP server
+11. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
 
 See also: [Comparison of Search Tools](#comparison-of-search-tools)
 
@@ -270,6 +272,64 @@ _Example Usage in Neuro San Studio_:
 
 - Available as a tool in [toolbox\_info.hocon](../neuro_san_studio/toolbox/toolbox_info.hocon)
 
+## WebRouter Search
+
+WebRouter is an open-source (Apache 2.0) Python library and MCP server that sends each web search or page read to
+one of several search and extraction providers, and moves on to the next provider when one fails, is rate limited or
+returns nothing. It does not run a search engine of its own. With no API key it uses the keyless tiers those
+providers offer, listed below, so an agent still gets results when one of them is rate limited. A provider key set in
+the environment where the server runs adds that provider and is tried before the keyless tiers.
+
+The MCP server exposes these two tools, among others:
+
+- **`search`** — Ranked links with their titles and page text.
+- **`extract`** — Reads pages you already have URLs for, as Markdown, HTML or text.
+
+_MCP Configuration:_
+
+WebRouter has no hosted endpoint, so you run the server on your own machine:
+
+1. Install it with `pip install "webrouter[mcp]"`
+2. Start it with `web-router-mcp --transport http --port 8100`. It serves `http://127.0.0.1:8100/mcp` and binds to
+   loopback only. Without `--port` it listens on port 8000, which other examples in this repo also use.
+
+A network then references the server inline in its `tools` list, keeping only those two tools. No `mcp_info.hocon`
+entry is needed, since a server on loopback takes no authentication headers:
+
+```hocon
+"tools": [
+    {
+        "url": "http://127.0.0.1:8100/mcp",
+        "tools": ["search", "extract"]
+    }
+]
+```
+
+To serve it to other machines or run it in Docker, see
+[Serve over HTTP for a team](https://docs.webrouter.net/mcp-server#serve-over-http-for-a-team). Off loopback, the
+server requires a bearer token.
+
+_Free Tier (No Credentials Required):_
+
+With no key, WebRouter calls each provider's own endpoint for keyless use, in this order, and moves to the next one
+when a provider answers that it is rate limited or out of free quota. It sets that provider aside for a cooldown
+instead of retrying it.
+
+- `search`: Nimble (capped per caller per day), Tavily's anonymous tier, You.com's free MCP profile
+  (`https://api.you.com/mcp?profile=free`), Exa's hosted MCP server, Parallel's Search MCP and
+  Keenable's public endpoint (1,000 requests an hour per IP).
+- `extract`: Nimble, Tavily's anonymous tier, Jina Reader (20 requests a minute), Firecrawl's keyless tier (capped
+  per IP per day) and Keenable's public endpoint.
+
+The other keyless limits are set per IP address and not published. Each provider's own terms apply to its tier. To
+rely on one provider, set its key; see the
+[providers list](https://docs.webrouter.net/providers) for the variable each one reads.
+
+_Example Usage in Neuro San Studio:_
+
+- Reference the server inline in any network's `tools` list, as shown above
+- see also the [WebRouter documentation](https://docs.webrouter.net/)
+
 ## You.com Search
 
 You.com is a developer-focused search platform designed for AI agents and automation. It integrates with Neuro SAN
@@ -345,6 +405,7 @@ _Example Usage in Neuro San Studio:_
 | OpenAI | Built-in web search system used by ChatGP | No | Uses Bing API + other sources | No |
 | Serply | Third-party Google Search API service that returns Google web, News and Scholar results via MCP | No | Real Google Search results via scraping | Yes |
 | Tavily | Search API designed specifically for LLMs, AI agents, and automation | No | Mix of search providers + own crawlers + extraction pipeline | Yes |
+| WebRouter | Open-source library and self-hosted MCP server that routes search and page extraction across providers, falling back when one fails | No | Results from the providers' keyless tiers, or from the providers you add keys for | Yes (self-hosted) |
 | You.com | Developer-focused search platform with web search, content extraction, and AI research via MCP | No | Own search index + multiple web sources + AI synthesis | Yes |
 <!-- pyml enable line-length -->
 <!-- pyml enable no-inline-html -->
@@ -364,6 +425,7 @@ The cost and rate limit comparison is provided in the table below.
 | OpenAI Search | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits |
 | Serply Search | Yes<br>2,500 credits in the first 30 days<br>No credit card required | Yes<br>Prepaid packs that never expire, from $5 for 2,500 credits ($2.00 per 1,000 requests) down to $0.75 per 1,000 requests<br>1 credit = 1 successful uncached request |
 | Tavily Search | Yes<br>1,000 API credits/month | Yes<br>Pay-as-you-go: $0.008 per credit<br>Monthly plans: $0.0075 - $0.005 per credit |
+| WebRouter Search | Yes<br>Open source; keyless tiers need no signup<br>Rate limits: provider specific | Only the providers you add keys for, at their own prices |
 | You.com Search | Yes<br>$100 in free credits<br>No credit card required | Yes<br>Web Search: $5 per 1,000 calls<br>Contents: $1 per 1,000 pages<br>Research: from ~$6.50 per 1,000 calls |
 <!-- pyml enable line-length -->
 <!-- pyml enable no-inline-html -->
@@ -376,4 +438,5 @@ Links for cost and rate limit comparison data:
 4. [Google Serper](https://serper.dev/)
 5. [Serply Search](https://serply.io/pricing)
 6. [Tavily Search](https://www.tavily.com/#pricing)
-7. [You.com Search](https://you.com/pricing)
+7. [WebRouter Search](https://docs.webrouter.net/)
+8. [You.com Search](https://you.com/pricing)
