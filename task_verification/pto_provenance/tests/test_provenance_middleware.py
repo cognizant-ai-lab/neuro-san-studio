@@ -16,6 +16,7 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,33 @@ class TestProvenanceMiddleware:
         assert AnchorLog.latest(graph.run_id) == graph.head()
         assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
 
+    @staticmethod
+    async def failing_layer(request: ToolCallRequest) -> ToolMessage:
+        """Stands in for a failure outside the tool (langchain, another middleware); neuro-san catches the tool's."""
+        raise RuntimeError("tool node failed")
+
+    def test_a_call_that_raises_outside_the_tool_is_recorded_and_left_pending(self) -> None:
+        """
+        neuro-san turns an exception inside a coded tool into an "Error: …" reply, so the middleware sees that as an
+        honest error. An exception from the layers around the tool does reach it: the middleware must record it as
+        the call's reply, keep the graph anchored and saved, leave the call pending, and pass the error on.
+        """
+        tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call-1"}
+        request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
+
+        with pytest.raises(RuntimeError, match="tool node failed"):
+            asyncio.run(ProvenanceMiddleware(tools=["ScheduleLeaveAPI"]).awrap_tool_call(request, self.failing_layer))
+
+        graph: ProvenanceGraph = ProvenanceGraph.active()
+        call, reply = graph.nodes[-2:]
+        assert [call.get("kind"), reply.get("kind")] == ["tool_call", "tool_reply"]
+        assert reply.get("data").get("raised") == "RuntimeError: tool node failed"
+        assert graph.pending() == [call.get("hash")]
+        assert graph.intact(anchor=AnchorLog.latest(graph.run_id))
+        saved: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        assert saved.get("head") == graph.head()
+        assert IdempotencyContext.KEY.get() is None
+
     def test_without_a_runner_the_first_call_starts_and_saves_the_graph(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """
         In the studio UI no runner calls ProvenanceGraph.reset(). The first watched call must start a graph itself,
@@ -107,3 +135,24 @@ class TestProvenanceMiddleware:
         saved: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
         assert saved.get("head") == graph.head()
         assert saved.get("nodes")[-1].get("data").get("verdict") == "verified"
+
+    def test_overlapping_writes_leave_the_anchor_and_the_saved_record_in_step(self) -> None:
+        """
+        neuro-san runs sessions on several threads. Many calls adding nodes and writing out at once must still end
+        with the anchor log, the saved file and the graph all at the same newest node, and the record intact.
+        """
+        graph: ProvenanceGraph = ProvenanceGraph.reset()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for result in [pool.submit(self.add_and_persist, graph, number) for number in range(40)]:
+                result.result()  # re-raises anything a thread raised
+
+        saved: ProvenanceGraph = ProvenanceGraph.load(ProvenanceMiddleware.LIVE_RECORD)
+        assert AnchorLog.latest(graph.run_id) == graph.head() == saved.head()
+        assert saved.intact(anchor=AnchorLog.latest(graph.run_id))
+        assert not list(ProvenanceMiddleware.LIVE_RECORD.parent.glob("*.tmp"))  # no temporary file left behind
+
+    @staticmethod
+    def add_and_persist(graph: ProvenanceGraph, number: int) -> None:
+        """One thread's call: a node on its own employee's branch, then the anchor and the save."""
+        graph.extend(f"E-{number % 4}", "ScheduleLeaveAPI", "tool_call", {"number": number})
+        ProvenanceMiddleware.persist(graph)

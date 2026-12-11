@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import asyncio
+import threading
 import uuid
 from logging import Logger
 from logging import getLogger
@@ -48,15 +49,24 @@ class ProvenanceMiddleware(AgentMiddleware):
       tool_reply    what the tool told the agent
       verification  what the database shows (PtoVerifier), also linked to its tool_call
     The verdict is not given to the agent: the tool's reply goes back unchanged.
-    If the tool raises, no reply or verification is written; the call stays in graph.pending().
+    An exception inside the tool never reaches here: neuro-san turns it into an "Error: …" reply, verified like any
+    honest error. An exception from the layers around the tool (langchain, another middleware) does: it is recorded
+    as the call's reply and the graph is anchored and saved before it is passed on. No verification is written, so
+    the call stays in graph.pending() (made, but never checked).
     Assumption (not yet checked in a real neuro-san run): the key set here reaches the tool through the ContextVar.
-    If it does not, the tool raises "No idempotency key", so the failure is loud, not silent.
+    If it does not, the tool's reply is "Error: No idempotency key…" and nothing is booked, so the failure shows.
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
     # The graph this middleware last used, and the session id (SessionSwitch's file) it was used under.
     # Class-wide, like the graph itself (ProvenanceGraph._active).
     _in_use: ClassVar[tuple[ProvenanceGraph, str | None] | None] = None
+    # Guards _in_use, so two calls at once cannot both start a fresh graph (see session_graph).
+    _session_lock: ClassVar[threading.Lock] = threading.Lock()
+    # One lock for the whole process, like the graph it writes out (ProvenanceGraph.active() is shared by every call).
+    # A threading lock, not an asyncio one: neuro-san runs sessions on several event loops, each on its own thread,
+    # and an asyncio.Lock works within one loop only.
+    WRITE_LOCK: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(self, tools: list[str] | None = None, sly_data: dict[str, Any] | None = None) -> None:
         """
@@ -109,6 +119,14 @@ class ProvenanceMiddleware(AgentMiddleware):
         token = IdempotencyContext.KEY.set(key)
         try:
             result: ToolMessage | Command[Any] = await handler(request)
+        except Exception as error:
+            # Not handled here: recorded, then raised again unchanged. Without this, the graph would end at a
+            # tool_call that was never anchored or saved, and an untouched record would fail its own check.
+            graph.extend(
+                user, name, "tool_reply", {"idempotency_key": key, "raised": f"{type(error).__name__}: {error}"}
+            )
+            await asyncio.to_thread(self.persist, graph)
+            raise
         finally:
             IdempotencyContext.KEY.reset(token)
 
@@ -122,10 +140,8 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 7. Record the verdict, linked back to the call it checked, then anchor the graph's newest hash outside it.
         graph.extend(user, name, "verification", verification, also=[call])
-        AnchorLog.record(graph.run_id, graph.head())
-        # Save the whole graph after every verification, so a separate process (the terminal verifier) can read it.
-        self.LIVE_RECORD.parent.mkdir(exist_ok=True)
-        graph.save(self.LIVE_RECORD)
+        # The file writes run on a worker thread, so they do not block the event loop.
+        await asyncio.to_thread(self.persist, graph)
         self.logger.info("PTO call %s: %s %s", key, verification.get("verdict"), verification.get("problems"))
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
@@ -140,17 +156,18 @@ class ProvenanceMiddleware(AgentMiddleware):
         A fresh graph starts only when the graph is the one this middleware used before and the session id has
         changed since. A graph someone else started (a runner calls ProvenanceGraph.reset()) is adopted as it is, so a
         session file left over from a demo cannot throw it away.
+        Thread safety: the check and the reset are one step under _session_lock, so calls arriving together (the
+        first after the server starts, or the first after a new session) all get the same graph.
         """
-        session: str | None = SessionSwitch.current()
-        try:
-            graph: ProvenanceGraph | None = ProvenanceGraph.active()
-        except RuntimeError:
-            graph = None  # no graph yet: the first watched call after the server starts
-        used_graph, used_session = cls._in_use or (None, None)
-        if graph is None or (graph is used_graph and session != used_session):
-            graph = ProvenanceGraph.reset()
-        cls._in_use = (graph, session)
-        return graph
+        with cls._session_lock:
+            session: str | None = SessionSwitch.current()
+            # Starts a graph on the first watched call after the server starts (no runner called reset()).
+            graph: ProvenanceGraph = ProvenanceGraph.active_or_start()
+            used_graph, used_session = cls._in_use or (None, None)
+            if graph is used_graph and session != used_session:
+                graph = ProvenanceGraph.reset()
+            cls._in_use = (graph, session)
+            return graph
 
     @staticmethod
     async def check_database(args: dict[str, Any], reply: str, key: str) -> dict[str, Any]:
@@ -165,3 +182,19 @@ class ProvenanceMiddleware(AgentMiddleware):
         overlapping: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.overlapping_requests, rows, key)
         verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows, overlapping)
         return {"idempotency_key": key, **verdict, "rows": rows, "overlapping": overlapping}
+
+    @classmethod
+    def persist(cls, graph: ProvenanceGraph) -> None:
+        """
+        Anchor the graph's newest hash, then save the whole graph, so a separate process (the terminal verifier) can
+        read it. Runs on a worker thread (asyncio.to_thread), because both are blocking file writes.
+
+        WRITE_LOCK lets one call at a time through, and each takes its snapshot inside it, so whoever writes last
+        writes the newest graph. Without it, overlapping calls could finish out of order: an older anchor landing
+        after a newer one would make an untouched record fail its own check.
+        """
+        with cls.WRITE_LOCK:
+            head, record = graph.snapshot()  # head and JSON taken together, so the anchor matches the saved file
+            AnchorLog.record(graph.run_id, head)
+            cls.LIVE_RECORD.parent.mkdir(exist_ok=True)
+            ProvenanceGraph.write_atomically(cls.LIVE_RECORD, record)

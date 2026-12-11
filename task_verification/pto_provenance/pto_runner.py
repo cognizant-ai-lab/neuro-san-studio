@@ -94,7 +94,12 @@ class PtoRunner:
                     data: dict[str, Any] = node.get("data")
                     self.logger.info("verdict: %s  problems: %s", data.get("verdict"), data.get("problems"))
             self.logger.info("tool calls never verified: %d", len(graph.pending()))
-            self.logger.info("graph intact against anchor: %s", graph.intact(anchor=AnchorLog.latest(graph.run_id)))
+            anchor: str | None = AnchorLog.latest(graph.run_id)
+            if anchor is None:
+                # No anchor: no call was verified this session, or the anchor log was lost. Either way, unconfirmed.
+                self.logger.warning("graph intact against anchor: cannot confirm, no anchor for this session")
+            else:
+                self.logger.info("graph intact against anchor: %s", graph.intact(anchor))
         self.logger.info("Graphs saved in %s", self.output_dir)
 
     def chat(self, prompt: str) -> str:

@@ -76,6 +76,9 @@ class VerifierPage {
         this.editingRow = null;       // the HR row open in the row editor: its request_id, or "new"
         this.employee = null;         // who is signed in, from the server's sign_in event
         this.network = null;          // the network the chat talks to, from the server's model event
+        this.recordView = "list";     // how the Provenance Record card shows the record: "list" or "graph"
+        this.showPrev = false;        // in the graph view, also draw each node's prev link (the timeline)
+        this.graphNodes = 0;          // how many nodes the graph view last drew, to scroll to new ones
 
         this.handlers = {
             state: (state) => this.onState(state),
@@ -132,6 +135,14 @@ class VerifierPage {
         this.byId("row-delete").addEventListener("click", () => this.emit("edit_db",
             {action: "delete", request_id: this.editingRow}));
         this.byId("row-cancel").addEventListener("click", () => this.closeRowEditor());
+        this.byId("view-list").addEventListener("click", () => this.setRecordView("list"));
+        this.byId("view-graph").addEventListener("click", () => this.setRecordView("graph"));
+        this.byId("show-prev").addEventListener("change", (event) => {
+            this.showPrev = event.target.checked;
+            this.setRecordView("graph");
+        });
+        // The graph's tip is fixed to the window, so it would stay put while the page scrolls under it.
+        document.addEventListener("scroll", () => this.hideGraphTip(), true);
 
         this.renderSteps(null, -1);
         this.drawGraph();
@@ -812,6 +823,9 @@ class VerifierPage {
             : `<div class="recheck disagrees">Re-check now: ${this.esc(now)}</div>`;
         const problems = call.problems.length
             ? `<ul class="problems">${call.problems.map((p) => `<li>${this.esc(p)}</li>`).join("")}</ul>` : "";
+        // Parts of the record this call cannot be read from (DemoSnapshot.shape_problems): shown, not skipped.
+        const damaged = call.damaged.length
+            ? `<div class="recheck disagrees">Damaged record: ${this.esc(call.damaged.join("; "))}</div>` : "";
 
         return `<article class="request" id="request-${call.number}">
             <div class="request-head">
@@ -826,7 +840,7 @@ class VerifierPage {
                 <div class="col"><h4>Tool told the agent</h4>${toolSaid}</div>
                 <div class="col${mismatch}"><h4>HR database holds</h4>${database}</div>
             </div>
-            <div class="request-foot">${this.queryLine(call)}${problems}${recheck}</div>
+            <div class="request-foot">${this.queryLine(call)}${problems}${damaged}${recheck}</div>
         </article>`;
     }
 
@@ -989,9 +1003,14 @@ class VerifierPage {
         this.byId("check-session").disabled = !record;
 
         if (!record) {
-            this.setPill("record-pill", "", "Record: no calls yet");
+            // record_error: the file is there but cannot be read (VerifierApp.read_snapshot); Restore may fix it.
+            const error = this.state.record_error;
+            this.setPill("record-pill", error ? "bad" : "", error ? "Record: unreadable" : "Record: no calls yet");
             this.byId("checks").innerHTML = "";
-            this.byId("chain").innerHTML = '<li class="empty">Empty.</li>';
+            this.byId("chain").innerHTML = error
+                ? `<li class="empty unreadable">Cannot read the record: ${this.esc(error)}</li>`
+                : '<li class="empty">Empty.</li>';
+            this.showRecordView(false);
             this.closeEditor();
             return;
         }
@@ -1016,7 +1035,8 @@ class VerifierPage {
             const checks = node.kind === "verification" && node.parents.length > 1
                 ? ` · checks ${this.short(node.parents[node.parents.length - 1])}` : "";
             const selected = this.selected && this.selected.index === node.index ? " selected" : "";
-            return `<li class="node depth-${depth}${broken ? " broken" : ""}${selected}"
+            const malformed = node.malformed.length ? " malformed" : "";
+            return `<li class="node depth-${depth}${broken ? " broken" : ""}${malformed}${selected}"
                     data-index="${node.index}" data-hash="${this.esc(node.hash)}" data-parents="${this.esc(node.parents.join(" "))}">
                 <span class="kind ${this.esc(node.kind)}">${this.esc(node.kind)}</span>
                 <span class="text" title="${this.esc(node.label)}">${this.esc(node.label)}${this.esc(checks)}</span>
@@ -1029,6 +1049,189 @@ class VerifierPage {
             item.addEventListener("mouseleave", () => this.highlightParents(item, false));
             item.addEventListener("click", () => this.openEditor(Number(item.dataset.index)));
         });
+        this.showRecordView(true);
+        if (this.recordView === "graph") {
+            this.renderRecordGraph(record, brokenAt);
+        }
+    }
+
+    // ---------- Record: graph view ----------
+    // The same nodes as the list, drawn as the graph they form: one lane per user/operation branch, the timeline
+    // left to right, and an edge for each link the node's hash covers. It shows only what the state holds.
+
+    setRecordView(view) {
+        if (view !== this.recordView) {
+            this.graphNodes = 0;  // opening the graph view starts at the newest nodes
+        }
+        this.recordView = view;
+        if (this.state) {
+            this.renderRecord();
+        } else {
+            this.showRecordView(false);
+        }
+    }
+
+    showRecordView(hasRecord) {
+        const graph = this.recordView === "graph";
+        this.byId("view-list").setAttribute("aria-pressed", String(!graph));
+        this.byId("view-graph").setAttribute("aria-pressed", String(graph));
+        this.byId("show-prev-wrap").hidden = !graph;
+        this.byId("chain").hidden = graph && hasRecord;  // the list's "Empty." stays until there is a record
+        this.byId("record-graph-wrap").hidden = !(graph && hasRecord);
+        if (!(graph && hasRecord)) {
+            this.hideGraphTip();
+        }
+    }
+
+    renderRecordGraph(record, brokenAt) {
+        const svg = this.byId("record-graph");
+        const layout = this.layoutRecord(record.nodes);
+        this.hideGraphTip();
+        let html = layout.lanes.map((lane) => `<line class="lane" x1="${layout.left - 16}" y1="${lane.y}"`
+            + ` x2="${layout.width - 8}" y2="${lane.y}"/>`
+            + `<text class="lane-label" x="10" y="${lane.y + 4}">${this.esc(lane.label)}</text>`).join("");
+        html += layout.edges.map((edge) => `<path class="gedge ${edge.kind}" data-from="${edge.from}"`
+            + ` data-to="${edge.to}" d="${edge.d}"/>`).join("");
+        html += record.nodes.map((node, index) => {
+            const p = layout.position[index];
+            const verdict = node.kind === "verification" ? ` verdict-${this.esc(node.data?.verdict)}` : "";
+            // Verifications are squares, so their verdict color never reads as another kind's color.
+            const shape = node.kind === "verification"
+                ? '<rect class="dot" x="-10" y="-10" width="20" height="20" rx="3"/>' : '<circle class="dot" r="10"/>';
+            const broken = brokenAt.has(index) ? '<circle class="ring broken" r="16"/>' : "";
+            const selected = this.selected && this.selected.index === index
+                ? '<circle class="ring selected" r="16"/>' : "";
+            const anchored = node.hash === record.anchor ? '<text class="anchor-label" y="30">anchored</text>' : "";
+            return `<g class="gnode k-${this.esc(node.kind)}${verdict}" data-index="${index}"`
+                + ` tabindex="0" role="button" aria-label="${this.esc(`Node ${index}, ${node.kind}: ${node.label}`)}"`
+                + ` transform="translate(${p.x},${p.y})">${broken}${selected}${shape}${anchored}</g>`;
+        }).join("");
+        svg.setAttribute("width", String(layout.width));
+        svg.setAttribute("height", String(layout.height));
+        svg.setAttribute("viewBox", `0 0 ${layout.width} ${layout.height}`);
+        svg.innerHTML = html;
+        // New nodes appear at the right end: scroll there. Otherwise keep the presenter's scroll position.
+        if (record.nodes.length > this.graphNodes) {
+            svg.parentElement.scrollLeft = svg.parentElement.scrollWidth;
+        }
+        this.graphNodes = record.nodes.length;
+
+        svg.querySelectorAll("g.gnode").forEach((group) => {
+            const index = Number(group.dataset.index);
+            const show = () => this.showGraphTip(group, record.nodes[index], brokenAt.get(index));
+            const hide = () => this.hideGraphTip();
+            group.addEventListener("mouseenter", show);
+            group.addEventListener("focus", show);
+            group.addEventListener("mouseleave", hide);
+            group.addEventListener("blur", hide);
+            group.addEventListener("click", () => this.openEditor(index));
+            group.addEventListener("keydown", (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    this.openEditor(index);
+                }
+            });
+        });
+    }
+
+    layoutRecord(nodes) {
+        // Lanes: each operation node starts one (its user joins the lane of its first operation); every other node
+        // goes in the lane of its first parent, its branch link. The run node, and any node whose branch link names
+        // no earlier node in the record (after a forgery), go in the first lane.
+        const step = 40;
+        const laneGap = 72;
+        const top = 52;
+        const left = 200;
+        const indexOf = new Map(nodes.map((node, index) => [node.hash, index]));
+        const laneOf = [];
+        const lanes = [];
+        nodes.forEach((node, index) => {
+            const parent = indexOf.get((node.parents || [])[0]);
+            if (node.kind === "operation") {
+                const user = parent !== undefined ? nodes[parent].data?.user : null;
+                lanes.push({label: `${user ?? "?"} / ${node.data?.operation ?? "?"}`});
+                laneOf[index] = lanes.length - 1;
+                if (parent !== undefined && laneOf[parent] === undefined) {
+                    laneOf[parent] = lanes.length - 1;
+                }
+            } else if (parent !== undefined && parent < index && laneOf[parent] !== undefined) {
+                laneOf[index] = laneOf[parent];
+            }
+        });
+        if (!lanes.length) {
+            lanes.push({label: "session"});
+        }
+        lanes.forEach((lane, number) => { lane.y = top + number * laneGap; });
+        const position = nodes.map((node, index) => ({x: left + index * step, y: lanes[laneOf[index] ?? 0].y}));
+        return {
+            lanes, position, left,
+            edges: this.recordEdges(nodes, indexOf, position),
+            width: left + nodes.length * step + 24,
+            height: top + (lanes.length - 1) * laneGap + 44,
+        };
+    }
+
+    recordEdges(nodes, indexOf, position) {
+        // Branch link: the first parent. Checks: a verification's other parent, the tool_call it checked.
+        // Timeline: prev, only when asked. A link to a node that is not earlier in the record is not drawn: the
+        // Check Session result flags it.
+        const edges = [];
+        nodes.forEach((node, to) => {
+            const links = (node.parents || []).map((hash, number) => [number ? "checks" : "branch", hash]);
+            if (this.showPrev && node.prev) {
+                links.push(["prev", node.prev]);
+            }
+            links.forEach(([kind, hash]) => {
+                const from = indexOf.get(hash);
+                if (from !== undefined && from < to) {
+                    edges.push({kind, from, to, d: this.edgePath(kind, position[from], position[to])});
+                }
+            });
+        });
+        return edges;
+    }
+
+    edgePath(kind, a, b) {
+        // Checks arc above the lane and prev links arc below it, so neither hides the branch line between them.
+        if (kind === "checks" || (kind === "prev" && a.y === b.y)) {
+            const lift = kind === "checks" ? -34 : 24;
+            return `M${a.x},${a.y} C${a.x},${a.y + lift} ${b.x},${b.y + lift} ${b.x},${b.y}`;
+        }
+        if (a.y === b.y) {
+            return `M${a.x},${a.y} L${b.x},${b.y}`;
+        }
+        const mid = (a.x + b.x) / 2;
+        return `M${a.x},${a.y} C${mid},${a.y} ${mid},${b.y} ${b.x},${b.y}`;
+    }
+
+    showGraphTip(group, node, broken) {
+        const index = Number(group.dataset.index);
+        const links = [["hash", node.hash], ["prev", node.prev]].concat((node.parents || []).map((hash, number) =>
+            [number && node.kind === "verification" ? "checks" : "parent", hash]));
+        const tip = this.byId("graph-tip");
+        tip.innerHTML = `<div class="tip-head"><strong>Node ${index} · ${this.esc(node.kind)}</strong>`
+            + `<span>${this.esc(this.time(node.time))} UTC</span></div>`
+            + `<div class="tip-label">${this.esc(node.label)}</div>`
+            + links.map(([label, hash]) => `<div class="tip-row"><span>${label}</span>`
+                + `<code>${this.esc(this.short(hash))}</code></div>`).join("")
+            + (broken ? `<div class="problem">${this.esc(broken.problems.join(", "))}</div>` : "");
+        tip.hidden = false;
+        // In window coordinates (the tip is position: fixed): below the node, or above it if there is no room.
+        const dot = group.getBoundingClientRect();
+        const half = tip.offsetWidth / 2;
+        const x = Math.min(Math.max(dot.left + dot.width / 2, half + 8), window.innerWidth - half - 8);
+        const below = dot.bottom + 6;
+        const fits = below + tip.offsetHeight <= window.innerHeight - 8;
+        tip.style.left = `${x}px`;
+        tip.style.top = `${fits ? below : dot.top - tip.offsetHeight - 6}px`;
+        this.byId("record-graph").querySelectorAll(".gedge").forEach((edge) => {
+            edge.classList.toggle("lit", Number(edge.dataset.from) === index || Number(edge.dataset.to) === index);
+        });
+    }
+
+    hideGraphTip() {
+        this.byId("graph-tip").hidden = true;
+        this.byId("record-graph").querySelectorAll(".gedge.lit").forEach((edge) => edge.classList.remove("lit"));
     }
 
     // ---------- Node editor ----------

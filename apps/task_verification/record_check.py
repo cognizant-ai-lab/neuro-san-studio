@@ -30,7 +30,7 @@ class RecordCheck:
     relying on a record), rather than the page polling it.
 
     Two checks, kept apart so the page can show which one caught a forgery:
-      chain   every hash matches its node and every link points backwards (ProvenanceGraph.intact())
+      chain   every hash matches its node and every link points backwards (ProvenanceGraph.chain_intact())
       anchor  the record still ends at the hash last written to the anchor log
     The result carries the fingerprint (sha256) of the file it checked. The page shows the result only while the
     saved record still has that fingerprint, so any change (a booking, a tamper, a restore) makes it "not checked".
@@ -66,16 +66,16 @@ class RecordCheck:
             "checked_at": datetime.now().isoformat(timespec="seconds"),
             "head": graph.head(),
             "anchor": anchor,
-            "chain_intact": graph.intact(),
+            "chain_intact": graph.chain_intact(),
             "ends_at_anchor": anchor is not None and graph.head() == anchor,  # nothing rewritten or cut at the end
-            "intact": graph.intact(anchor=anchor),
+            "intact": anchor is not None and graph.intact(anchor=anchor),  # no anchor: the record cannot be confirmed
             "broken": self.broken_nodes(graph),
         }
 
     @staticmethod
     def broken_nodes(graph: ProvenanceGraph) -> list[dict[str, Any]]:
         """
-        The same walk as ProvenanceGraph.intact(), but it names each broken node instead of stopping at the first.
+        The same walk as ProvenanceGraph.chain_intact(), but it names each broken node instead of stopping at one.
 
         Each node's prev is compared with the stored hash of the node before it, so an edited node shows up alone:
         its contents no longer match its hash, while the links after it still name that (now wrong) hash.

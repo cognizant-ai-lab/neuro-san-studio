@@ -22,6 +22,7 @@ import tty
 from typing import Any
 
 from task_verification.pto_provenance.anchor_log import AnchorLog
+from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.fault_switch import FaultSwitch
 from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
@@ -50,7 +51,8 @@ class VerifierConsole:
 
     def __init__(self) -> None:
         """Nothing drawn yet."""
-        self.drawn: tuple[str | None, str] | None = None  # (record head, fault) on screen, to redraw only on change
+        # (record head, anchor, intact, unreadable-record error, fault) on screen, to redraw only on change
+        self.drawn: tuple[str | None, str | None, bool | None, str | None, str] | None = None
 
     def start(self) -> None:
         """A clean slate for the demo: an empty database, no fault, and no old record on screen."""
@@ -81,18 +83,33 @@ class VerifierConsole:
     def refresh(self) -> None:
         """Read the saved record and redraw the screen if anything changed."""
         graph: ProvenanceGraph | None = None
+        unreadable: str | None = None
         if ProvenanceMiddleware.LIVE_RECORD.exists():
             try:
                 graph = ProvenanceGraph.load(ProvenanceMiddleware.LIVE_RECORD)
-            except json.JSONDecodeError:
-                return  # caught while the middleware was writing it; the next refresh reads it whole
-        state: tuple[str | None, str] = (graph.head() if graph else None, FaultSwitch.current())
+            except json.JSONDecodeError as error:
+                # Not a half-written file: save() is atomic, so the file was corrupted or replaced by hand.
+                unreadable = str(error)
+        # The anchor is watched too: deleting or editing the anchor log alone must change the screen.
+        anchor: str | None = AnchorLog.latest(graph.run_id) if graph else None
+        # And the check itself: an edit that keeps the stored hashes changes neither head() nor the anchor.
+        intact: bool | None = graph.intact(anchor) if graph and anchor else None
+        state: tuple[str | None, str | None, bool | None, str | None, str] = (
+            graph.head() if graph else None,
+            anchor,
+            intact,
+            unreadable,
+            FaultSwitch.current(),
+        )
         if state != self.drawn:
             self.drawn = state
-            print("\033[2J\033[H" + self.render(graph), end="", flush=True)  # clear the screen, then draw
+            print("\033[2J\033[H" + self.render(graph, unreadable), end="", flush=True)  # clear the screen, then draw
 
-    def render(self, graph: ProvenanceGraph | None) -> str:
-        """:return: The whole screen as text: the fault legend, the record check, then one block per call."""
+    def render(self, graph: ProvenanceGraph | None, unreadable: str | None = None) -> str:
+        """
+        :param unreadable: Why the saved record could not be read, if it could not.
+        :return: The whole screen as text: the fault legend, the record check, then one block per call.
+        """
         lines: list[str] = [
             f"{self.BOLD}PTO VERIFIER{self.RESET}  {self.DIM}separate process: reads the saved record"
             f" and the HR database, never talks to the agent{self.RESET}",
@@ -106,12 +123,21 @@ class VerifierConsole:
                 f"{mark}{key} {fault:<15}{self.RESET}{self.DIM}{FaultSwitch.DESCRIPTIONS.get(fault)}{self.RESET}"
             )
         lines.append("")
+        if unreadable:
+            lines.append(f"{self.RED}RECORD UNREADABLE: {unreadable}{self.RESET}")
+            return "\n".join(lines) + "\n"
         if graph is None:
             lines.append("Waiting for the first ScheduleLeaveAPI call...")
             return "\n".join(lines) + "\n"
 
-        intact: bool = graph.intact(anchor=AnchorLog.latest(graph.run_id))
-        check: str = f"{self.GREEN}intact against the anchor" if intact else f"{self.RED}TAMPERED or out of step"
+        anchor: str | None = AnchorLog.latest(graph.run_id)
+        check: str = f"{self.RED}TAMPERED or out of step"
+        if anchor is None:
+            # The middleware anchors before it saves, so a saved record without an anchor means the anchor log was
+            # lost or edited: the record's end cannot be confirmed.
+            check = f"{self.RED}NO ANCHOR: cannot confirm the record"
+        elif graph.intact(anchor):
+            check = f"{self.GREEN}intact against the anchor"
         lines.append(f"{self.BOLD}Record{self.RESET} {len(graph.nodes)} nodes, {check}{self.RESET}")
         verifications: list[dict[str, Any]] = [n for n in graph.nodes if n.get("kind") == "verification"]
         for number, verification in enumerate(verifications, start=1):
@@ -122,14 +148,17 @@ class VerifierConsole:
         """:return: The lines for one call: asked, tool said, database, verdict, and the re-check."""
         data: dict[str, Any] = verification.get("data", {})
         key: str = data.get("idempotency_key")
-        # A verification's last parent is the tool_call it checked; its tool_reply carries the same key.
-        call: dict[str, Any] = next(n for n in graph.nodes if n.get("hash") == verification.get("parents")[-1])
+        # The tool_call this verification checked; its tool_reply carries the same key.
+        call: dict[str, Any] = next(
+            n for n in graph.nodes if n.get("hash") == ProvenanceGraph.checked_call(verification)
+        )
         reply: str = next(
             n.get("data").get("reply")
             for n in graph.nodes
             if n.get("kind") == "tool_reply" and n.get("data").get("idempotency_key") == key
         )
-        args: dict[str, Any] = call.get("data").get("args")
+        # The request as the tool and the verifier read it: cleaned, and a missing end date filled in.
+        args: dict[str, str] = SchedulePto.normalize(call.get("data").get("args"))
         rows: str = (
             "; ".join(f"{r.get('employee_id')} {r.get('start_date')} to {r.get('end_date')}" for r in data.get("rows"))
             or "no row"

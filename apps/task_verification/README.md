@@ -37,7 +37,7 @@ against what they confirmed (see [Intent monitoring](#intent-monitoring)).
 | Tool Fault Switch | Makes the scheduling tool fake one fault, for the verifier (see the prototype's README). |
 | Agent Fault Switch | Intent network only: a simulated prompt injection makes one agent misbehave, for the monitor. |
 | A2A Monitor | Intent network only: the confirmed request (T) pinned on top, each hop's dates labeled against it. |
-| Provenance Record | The hash-linked record. Check Session runs the integrity check; the forgery controls edit it. |
+| Provenance Record | The hash-linked record, as a list or a graph. Check Session checks it; forgery buttons edit it. |
 | HR Database | The spoof HR database, live. Rows can be edited, added or deleted by hand; Restore DB puts it back. |
 
 Reset Demo empties the database, clears the fault, asks the agent server to start a fresh record, and signs out.
@@ -105,5 +105,6 @@ prototype's README), so the monitor can be shown catching it; Reset Demo turns i
 - **Local only.** The page listens on 127.0.0.1, because its controls can forge the record and edit the database.
 - **One presenter.** The app and the middleware keep one session's state at a time.
 - **A demo sign-in.** Anyone can sign in as any employee in the database: there is no password.
-- **No tests.** Like the other apps in `apps/`; the method it shows is tested in
+- **Tests cover what the page reads**, so a damaged record cannot stop it:
+  [tests/apps/task_verification/](../../tests/apps/task_verification/). The method it shows is tested in
   [task_verification/pto_provenance/tests/](../../task_verification/pto_provenance/tests/).

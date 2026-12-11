@@ -44,8 +44,10 @@ changes:
   Payroll, Immigration), and the CheckLeaveBalancesAPI and URLProvider tools are removed, and so are the two
   instruction lines that asked for intranet links.
 - **A real tool.** ScheduleLeaveAPI runs `coded_tools/schedule_pto.py`, which writes to the spoof HR database, instead
-  of the example's stub. It takes `employee_id` as an argument, and its dates as YYYY-MM-DD. (Prototype only: a real
-  deployment would take the employee from the signed-in user, not from the agent.)
+  of the example's stub. It takes `employee_id` as an argument, and its dates as YYYY-MM-DD only; no end date means
+  one day. Other forms get an error telling the agent to call again in YYYY-MM-DD, and a date that does not exist
+  or a start after the end gets one telling it to check with the employee. (Prototype only: a real deployment would
+  take the employee from the signed-in user, not from the agent.)
 - **The middleware** is added on AbsenceManagement, watching ScheduleLeaveAPI.
 - **Model and limits.** GPT-5.2 is set in the network, instead of the shared `config/llm_config.hocon`, and
   `max_steps` and `max_execution_seconds` are added; the original sets neither.
@@ -205,6 +207,10 @@ A browser version of the demo, with the chat, the record and the HR database on 
 - **The employee comes from the agent (in `pto_network`).** The employee ID is a tool argument, so an agent acting
   for one employee could book another and the booking would still verify. `pto_intent_network` takes it from the
   signed-in user instead; the demo's sign-in has no password.
-- **A crashing tool leaves its call unverified.** The graph lists such a call as made but never checked.
+- **A crashing tool looks like an honest failure.** neuro-san turns an exception inside a coded tool into an
+  "Error: …" reply, so a crash that wrote nothing is graded `failure_confirmed`. (A failure outside the tool leaves
+  its call unverified: the graph lists it as made but never checked.)
+- **The demo faults are not fully robust.** `wrong_dates` always writes Dec 31 and `wrong_employee` always books
+  E-2077, so on a request that already asks for that date or employee the fault changes nothing and the call verifies.
 - **Branch pointers are not checked.** The graph's lookup table of each branch's newest node is not covered by the
   hashes, and the integrity check does not rebuild it yet.
