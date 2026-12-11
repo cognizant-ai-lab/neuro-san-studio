@@ -66,6 +66,9 @@ LISTING_ANCHOR: str = "Available agents:"
 # The validator's verdict line.
 VALIDATION_PASSED: str = "Validation passed"
 
+# The verdict line of the class check that follows a valid structure.
+CLASS_CHECK_PASSED: str = "Class check passed"
+
 # A syntactically valid key that no provider call is made with: tier 1 only checks that the
 # variable is set to something other than a placeholder.
 FAKE_OPENAI_KEY: str = "sk-not-a-real-key-only-checked-for-presence"
@@ -285,13 +288,16 @@ def test_served_networks_validate(packaged_project: PackagedProject) -> None:
     fails to validate, or is missing from the wheel, and it accepts `/agent_name` references
     to the other networks the manifest serves, so each served entry gets checked directly.
 
-    The exit code alone is not enough: `ns` exits 0 on a usage error too, so the validator's
-    own verdict has to be in the output.
+    The exit code alone is not enough: `ns validate` exits 0 when it skips the class check, so
+    the validator's verdict and the class check's both have to be in the output. The class check
+    loads each coded tool and middleware class the way the server would, with the project's own
+    copies first.
     """
     for network in packaged_project.served_networks():
         result = packaged_project.run("validate", f"registries/{network}.hocon")
         assert result.returncode == 0, f"`ns validate` failed for {network}:\n{result.stdout}"
         assert VALIDATION_PASSED in result.stdout, f"`ns validate` gave no verdict for {network}:\n{result.stdout}"
+        assert CLASS_CHECK_PASSED in result.stdout, f"`ns validate` checked no classes for {network}:\n{result.stdout}"
 
 
 def test_check_llm_keys_reads_project_env(packaged_project: PackagedProject) -> None:

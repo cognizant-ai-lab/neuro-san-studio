@@ -45,6 +45,18 @@ Send and manage emails through Gmail integration.
 * **`gmail_toolkit`** — Access Gmail functionality (read, search, compose)
 * **`send_gmail_message_with_attachment`** — Send emails with file attachments
 
+### File Management
+
+Read, write, list and copy local files. These tools deny every path until the operator sets `allowed_paths` in the
+tool's `args`. The operator can also set `allowed_file_extensions`, `blocked_paths` and `blocked_file_extensions`.
+The LLM cannot change these lists. See the comments in the
+[Toolbox HOCON file](../neuro_san_studio/toolbox/toolbox_info.hocon) for an example.
+
+* **`read_file`** — Read a text file, optionally a range of lines
+* **`write_file`** — Create or overwrite a text file
+* **`list_directory`** — List the files and subdirectories of a directory
+* **`copy_file`** — Copy a file to a new path, like `cp`
+
 ### HTTP Requests
 
 Make HTTP requests to external APIs and web services. These tools are from NeuroSAN's default toolbox.

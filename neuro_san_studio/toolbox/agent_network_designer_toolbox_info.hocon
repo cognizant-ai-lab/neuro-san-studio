@@ -14,41 +14,11 @@
 #
 # END COPYRIGHT
 
-# This is a toolbox configuration file that defines tools that are available for use in agent networks designed with the agent network designer.
+# This is a toolbox configuration file that defines tools that are available for use in agent networks designed
+# with the agent network designer when it runs locally. A multi-user server sets
+# AGENT_NETWORK_DESIGNER_TOOLBOX_INFO_FILE to agent_network_designer_toolbox_info_multiuser.hocon instead.
 
 {
-
-    # ---------- Agent Network Tools ----------
-
-    "call_agent": {
-        "class": "neuro_san_studio.coded_tools.call_agent.CallAgent",
-        "description": "Call the agent to respond to inquiry.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "agent_name": {
-                    "type": "string",
-                    "description": """
-                    Name of the agent to call. Do not include file extension such as '.hocon' in the name.
-                    Always start the name with `/`.
-
-                    Example:
-                    "agent_name": "/music_nerd"
-
-                    Note:
-                    Some "agent_name" may have `/` like "basic/music_nerd".
-                    If that the case then use
-                    "agent_name": "/basic/music_nerd"
-                    """
-                },
-                "tool_args": {
-                    "type": "object",
-                    "description": "Arguments for the called agent."
-                },
-            },
-            "required": ["inquiry"]
-        } 
-    },
 
     # ---------- OpenAI Tools ----------
 
@@ -85,39 +55,6 @@
                     # Note that the model may revise the prompt before generate the image.
                     # Check the log for the revised prompt.
                 },
-            },
-            "required": ["query"]
-        }
-    },
-
-     # ---------- RAG Tools ----------
-    #
-    # Supported Vector Store: In-Memory and PostgreSQL vector stores
-    #
-    # Prerequisites for PostgreSQL:
-    #   - Install Docker: https://www.docker.com/get-started/
-    #   - Install Python package: pip install langchain-postgres
-    #   - Set environment variables: POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB
-    #   - Run: docker run --name pgvector-container -e POSTGRES_USER=<user> -e POSTGRES_PASSWORD=<password> -e POSTGRES_DB=<db_name> -p 6024:5432 -d pgvector/pgvector:pg16
-
-    "webpage_rag": {
-        # This is a coded tool for RAG on webpages.
-        "class": "neuro_san_studio.coded_tools.webpage_rag.WebpageRag",
-        "description": "Retrieve information from the given webpages",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Query for retrieval"
-                },
-                "urls": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    },
-                    "description": "List of URLs to retrieve information from"
-                }
             },
             "required": ["query"]
         }
@@ -188,7 +125,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "The URL to fetch. Must use http or https scheme and be at most 250 characters."
+                    "description": "The URL to fetch. Must use http or https scheme and be at most 2000 characters."
                 },
                 "allowed_domains": {
                     "type": "array",
@@ -302,6 +239,63 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
                 }
             },
             "required": ["file_path", "content"]
+        }
+    },
+
+    # Lists the entries of a local directory with allow/block-list access control.
+    # See toolbox_info.hocon for the full operator-configuration notes: access
+    # control (allowed_paths etc.) is operator-supplied via `args` and is
+    # intentionally not exposed in the schema below; without `allowed_paths`
+    # the tool refuses every call (deny-by-default).
+    "list_directory": {
+        "class": "neuro_san_studio.coded_tools.file_management.list_directory.ListDirectory",
+        "description": "Lists the files and subdirectories of a local directory (name, type, size), sorted by name. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists. Entries outside the allowed scope are omitted from the listing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "directory_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the directory to list."
+                },
+                "include_hidden": {
+                    "type": "boolean",
+                    "description": "Set true to include dotfiles and dot-directories. Defaults to false."
+                },
+                "max_entries": {
+                    "type": "int",
+                    "description": "Maximum number of entries to return. Defaults to 500; values above 10000 are rejected. The result's truncated flag reports whether more entries exist beyond the cap."
+                }
+            },
+            "required": ["directory_path"]
+        }
+    },
+
+    # Copies a local file to a new path with allow/block-list access control.
+    # See toolbox_info.hocon for the full operator-configuration notes: access
+    # control (allowed_paths etc.) is operator-supplied via `args`, applies to
+    # both the source and the destination, and is intentionally not exposed in
+    # the schema below; without `allowed_paths` the tool refuses every call
+    # (deny-by-default).
+    "copy_file": {
+        "class": "neuro_san_studio.coded_tools.file_management.copy_file.CopyFile",
+        "description": "Copies one local file to a new path, like cp, and leaves the source unchanged. The copy keeps the source's permissions and timestamps. Access is restricted by operator-configured allow/block lists for paths and extensions, checked on both the source and the destination; the LLM cannot influence those lists. Replacing an existing file requires an explicit opt-in flag.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the file to copy. Must be a regular file of at most 10 MB."
+                },
+                "destination_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path of the new file, including its file name. Its parent directory must exist. To copy into a directory, give the directory path followed by the file name."
+                },
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "Set true to replace an existing file at destination_path. Defaults to false; copying onto an existing file without it fails with file_already_exists."
+                }
+            },
+            "required": ["source_path", "destination_path"]
         }
     },
 

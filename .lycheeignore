@@ -1,6 +1,7 @@
 # Localhost and local development URLs
 http://localhost
 http://127.0.0.1
+http://host.docker.internal
 
 # Private network addresses
 http://192.168.
@@ -22,6 +23,12 @@ https://test
 https://www.united.com/
 https://mcp/
 
+# Since 2026-12-01, YouTube sends non-Chrome clients a 13 KB Connection-Allowlist-Report-Only header.
+# That brings its pages to about 19 KB of headers, over lychee's 16 KB HTTP/2 limit.
+# Video links still pass because lychee checks them through their thumbnail image.
+# Remove once YouTube drops the header or lychee accepts larger headers.
+https://www.youtube.com/@decision-ai
+
 # Login-walled pages that redirect through an auth flow lychee can't resolve
 https://admin.mistral.ai/
 
@@ -34,6 +41,7 @@ https://raw.githubusercontent.com/anthropics/skills/main/skills/internal-comms/
 https://api.anthropic.com/
 https://api.smith.langchain.com/
 https://api.salesforce.com
+https://api.otari.ai/
 
 # Ignores Jinja2 "{{.*}}" template pattern
 file://.*%7B%7B.*%7D%7D

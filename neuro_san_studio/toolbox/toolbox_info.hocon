@@ -553,7 +553,7 @@ Options are `ascending` and `descending`. Default to `descending`.
             "properties": {
                 "url": {
                     "type": "string",
-                    "description": "The URL to fetch. Must use http or https scheme and be at most 250 characters."
+                    "description": "The URL to fetch. Must use http or https scheme and be at most 2000 characters."
                 },
                 "allowed_domains": {
                     "type": "array",
@@ -700,6 +700,100 @@ Options are `ascending` and `descending`. Default to `descending`.
                 }
             },
             "required": ["file_path", "content"]
+        }
+    },
+
+    # Lists the entries of a local directory with allow/block-list access control.
+    #
+    # Same operator-configuration model as read_file / write_file above: access
+    # control is supplied by the operator via `args` (deny-by-default without
+    # `allowed_paths`) and is intentionally not exposed in the schema below.
+    # The directory target is exempt from the extension allow-list (directories
+    # have no meaningful extension) but block rules always apply to it; extension
+    # rules filter the file entries inside it. Entries outside the allow/block
+    # rules are silently omitted from the listing.
+    "list_directory": {
+        "class": "neuro_san_studio.coded_tools.file_management.list_directory.ListDirectory",
+        "description": "Lists the files and subdirectories of a local directory (name, type, size), sorted by name. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists. Entries outside the allowed scope are omitted from the listing.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "directory_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the directory to list."
+                },
+                "include_hidden": {
+                    "type": "boolean",
+                    "description": "Set true to include dotfiles and dot-directories. Defaults to false."
+                },
+                "max_entries": {
+                    "type": "int",
+                    "description": "Maximum number of entries to return. Defaults to 500; values above 10000 are rejected. The result's truncated flag reports whether more entries exist beyond the cap."
+                }
+            },
+            "required": ["directory_path"]
+        }
+    },
+
+    # Copies a local file to a new path with allow/block-list access control,
+    # like cp. The source is left unchanged.
+    #
+    # The source and the destination must BOTH pass the access checks. Sources
+    # larger than 10 MB are rejected with file_too_large, as in read_file. The
+    # destination is written the way write_file writes it (same-directory temp
+    # file + atomic install), so with overwrite=False a file that appears
+    # concurrently is never clobbered. The copy keeps the source's mode bits and
+    # access/modification times, as shutil.copy2 does.
+    #
+    # ============================================================================
+    # IMPORTANT — operator configuration is required for this tool to work.
+    # ============================================================================
+    #
+    # Access control (allowed_paths / allowed_file_extensions / blocked_paths /
+    # blocked_file_extensions) is INTENTIONALLY NOT exposed in the schema below.
+    # The LLM must never be able to set those values — that would let the model
+    # bypass the access control. The operator configures them in the agent network
+    # hocon, and neuro-san merges operator-supplied `args` over LLM-supplied args
+    # so operator values always win. The same lists apply to both paths.
+    #
+    # Deny-by-default: without `allowed_paths`, the tool raises invalid_input on
+    # every call and refuses to copy anything. To make this tool usable, you MUST
+    # supply at least `allowed_paths` via the `args` field on the tool reference
+    # in your agent network hocon, e.g.:
+    #
+    #   {
+    #       "name": "copy_file",
+    #       "toolbox": "copy_file",
+    #       "args": {
+    #           "allowed_paths": ["/path/to/project"],
+    #           "allowed_file_extensions": [".md", ".txt"],
+    #           "blocked_file_extensions": [".env"]
+    #       }
+    #   }
+    #
+    # Replacing an existing destination is opt-in per call (overwrite, default
+    # False). Operators can also pin the flag in `args` to force a policy the LLM
+    # cannot change.
+    "copy_file": {
+        "class": "neuro_san_studio.coded_tools.file_management.copy_file.CopyFile",
+        "description": "Copies one local file to a new path, like cp, and leaves the source unchanged. The copy keeps the source's permissions and timestamps. Access is restricted by operator-configured allow/block lists for paths and extensions, checked on both the source and the destination; the LLM cannot influence those lists. Replacing an existing file requires an explicit opt-in flag.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path to the file to copy. Must be a regular file of at most 10 MB."
+                },
+                "destination_path": {
+                    "type": "string",
+                    "description": "Absolute or relative path of the new file, including its file name. Its parent directory must exist. To copy into a directory, give the directory path followed by the file name."
+                },
+                "overwrite": {
+                    "type": "boolean",
+                    "description": "Set true to replace an existing file at destination_path. Defaults to false; copying onto an existing file without it fails with file_already_exists."
+                }
+            },
+            "required": ["source_path", "destination_path"]
         }
     },
 

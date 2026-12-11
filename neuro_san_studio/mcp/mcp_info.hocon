@@ -22,6 +22,9 @@
 #         }, # Optional: if the server requires authentication
 #         "tools": ["tool_1", "tool_2"]  # Optional: list of specific tools to load from this server. Load all tools if not specified.
 #     },
+#
+# The agent network designer offers the servers in agent_network_designer_mcp_info.hocon
+# (AGENT_NETWORK_DESIGNER_MCP_INFO_FILE), not the ones in this file.
 
 {
     # Wolfram Cloud MCP — connects to Wolfram's computational engine and Wolfram|Alpha
@@ -37,15 +40,15 @@
     # Free, no authentication required. Private repos require Devin's paid tier.
     # Docs: https://docs.devin.ai/work-with-devin/deepwiki-mcp
     "https://mcp.deepwiki.com/mcp": {
-        "tools": ["read_wiki_structure", "ask_question"]
+        "tools": ["read_wiki_structure", "ask_wiki_question"]
     },
 
     # You.com MCP — free tier (anonymous, no API key required).
-    # Exposes only the `you-search` tool. The full toolset (you-search, you-contents,
-    # you-research) requires the authenticated/paid tier — see the commented section below.
+    # Exposes `you-search` (web search) and `you-discover` (a search for AI agents, MCP servers and skills).
+    # you-contents and you-research require the authenticated/paid tier — see the commented section below.
     # Docs: https://docs.you.com/build-with-agents/mcp-server
     "https://api.you.com/mcp?profile=free": {
-        "tools": ["you-search"]
+        "tools": ["you-search", "you-discover"]
     },
 
     # Firecrawl MCP — web search that returns the cleaned Markdown of each result page, plus scrape and parse.
@@ -87,6 +90,28 @@
     # Docs: https://worldclock.pro/mcp  Terms: https://worldclock.pro/terms
     "https://worldclock.pro/mcp": {
         "tools": ["get_current_time", "convert_time", "time_by_coordinates", "get_dst_transitions", "search_cities"]
+    },
+
+    # FXMacroData MCP — official macroeconomic data from central banks and statistical agencies for 22 currencies:
+    # latest values, indicator history, release calendars and central-bank press releases.
+    # Keyless: no API key required, US data only. USD announcements cover the most recent 90 days and each release
+    # becomes readable 15 minutes after publication; the USD release calendar, Federal Reserve press releases and
+    # FX market sessions also work keyless. Fair use is 100 requests per day without a key.
+    # Optional: set FXMACRODATA_API_KEY and uncomment http_headers below. The key unlocks the other 21 currencies,
+    # full history and real-time releases through the same tools. Keyless and keyed share the same URL, so this is
+    # one entry rather than two. Leave the header commented out without a real key: the server rejects an invalid
+    # Bearer value instead of falling back to keyless access.
+    # The "tools" list below controls which tools the agent sees, with or without a key. It is limited to tools
+    # that answer keyless. With a key, add names such as forex, cot_data or commodities, or remove the "tools" key
+    # entirely to load every tool the server exposes (neuro-san only filters when the list is non-empty).
+    # Docs: https://fxmacrodata.com/documentation
+    "https://mcp.fxmacrodata.com": {
+        # "http_headers": {
+        #    # FXMACRODATA_API_KEY is an environment variable that should contain a valid FXMacroData API key.
+        #    # "${...}" syntax will substitute the value of the environment variable at runtime.
+        #     "Authorization": "Bearer "${FXMACRODATA_API_KEY}
+        # },
+        "tools": ["latest_announcements", "indicator_query", "release_calendar", "press_releases", "market_sessions"]
     },
 
     # Uncomment this section to use GitHub Copilot MCP server.
@@ -142,7 +167,7 @@
     # },
 
     # You.com MCP — paid tier (authenticated, requires API key).
-    # Adds you-contents and you-research on top of you-search (the free tier above only exposes you-search).
+    # Adds you-contents and you-research on top of you-search (the free tier above has you-search and you-discover).
     # Get an API key with $100 in free credits (no credit card required) at https://you.com/platform
     # Set the YDC_API_KEY environment variable, then uncomment this section to enable.
     # "https://api.you.com/mcp": {
