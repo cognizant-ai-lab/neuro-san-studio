@@ -9,9 +9,10 @@ Neuro SAN offers search capability via the following search engines:
 5. [Google Custom Search Engine](#google-custom-search-engine) — Search using Google Custom Search Engine
 6. [Google Serper](#google-serper) — Search using Google Serper API with advanced filtering
 7. [OpenAI Search](#openai-search) — Web search via OpenAI's search tool
-8. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
-9. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
-10. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
+8. [SearchApi Search](#searchapi-search) — Google, Bing, YouTube, Amazon and 100+ other engines via the SearchApi MCP server
+9. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
+10. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
+11. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
 
 See also: [Comparison of Search Tools](#comparison-of-search-tools)
 
@@ -204,6 +205,57 @@ _Example Usage in Neuro San Studio:_
 - [openai\_web\_search.hocon](../registries/tools/openai_web_search.hocon),
 - available as a tool in [toolbox\_info.hocon](../neuro_san_studio/toolbox/toolbox_info.hocon)
 
+## SearchApi Search
+
+SearchApi (searchapi.io) is a third-party search API service. Like Serper and Serply, it does not run a search
+engine of its own: it returns the real results of Google (web, News, Scholar, Images, Maps, Shopping, Flights,
+Hotels, Jobs, Trends), Bing, DuckDuckGo, YouTube, Amazon and 100+ other engines as structured JSON. It integrates
+with Neuro SAN via the Model Context Protocol (MCP), through a single hosted MCP server at
+`https://www.searchapi.io/mcp`.
+
+Which tools the server exposes is decided on the SearchApi side rather than in `mcp_info.hocon`: an MCP
+integration is created in the account and given a name and a set of tools, all of them or only the engines you
+need, and the server then exposes exactly that set. The tools are named after the engine they wrap (Google Search,
+Google News, Google Scholar, Bing Search, YouTube Search, Amazon Search, Google Maps Search and so on), and each
+tool call counts as one API request against the account's plan.
+
+Because SearchApi returns real Google results, Google's own query syntax works as written: quoted phrases, `OR`
+groups, `-exclusions`, `site:`, `filetype:`, and `before:`/`after:` bounds can be passed through in the query
+rather than translated onto vendor-specific filter parameters.
+
+![SearchApi](./images/SearchApi.png)
+
+_Getting a Free API Key:_
+
+1. Go to [https://www.searchapi.io](https://www.searchapi.io)
+2. Sign up — no credit card required
+3. You automatically receive **100 free searches**
+4. Create an MCP integration at [https://www.searchapi.io/mcp_integrations](https://www.searchapi.io/mcp_integrations)
+   and pick its tools. The integration page gives you an MCP token.
+5. Set the MCP token using the `SEARCHAPI_MCP_TOKEN` environment variable. This is not the REST API key: the MCP
+   server only accepts an MCP token.
+6. The API reference is at [https://www.searchapi.io/docs/google](https://www.searchapi.io/docs/google)
+
+_MCP Configuration:_
+
+SearchApi is integrated as an MCP server. To enable it, uncomment the SearchApi section in
+[mcp\_info.hocon](../neuro_san_studio/mcp/mcp_info.hocon)
+and set the `SEARCHAPI_MCP_TOKEN` environment variable.
+
+The server authenticates a server-side configuration like `mcp_info.hocon` with a bare `X-MCP-Token` header rather
+than `Authorization: Bearer`, which is why its block in
+[mcp\_info.hocon](../neuro_san_studio/mcp/mcp_info.hocon) sets `X-MCP-Token` directly. The same URL also
+supports OAuth for clients that can run the sign-in flow. The block has no `tools` list, so neuro-san loads every
+tool the integration exposes; add a `tools` list to narrow it further once you can see the tool names.
+
+The server's own setup page, with the client examples and the list of tool bundles, is at
+[https://www.searchapi.io/integrations/mcp](https://www.searchapi.io/integrations/mcp).
+
+_Example Usage in Neuro San Studio:_
+
+- [searchapi\_search.hocon](../registries/tools/searchapi_search.hocon),
+- see also [MCP server configuration](../neuro_san_studio/mcp/mcp_info.hocon)
+
 ## Serply Search
 
 Serply (serply.io) is a third-party Google Search API service. Like Serper, it does not run a search engine of its
@@ -343,6 +395,7 @@ _Example Usage in Neuro San Studio:_
 | Google | Lets you build a search engine tailored to specific websites or topics | Yes | Google’s index (simpler ranking, limited personalization) | Yes |
 | Serper | Third-party Google Search API service that scrapes Google Search results in JSON format | No | Real Google Search results via scraping | Yes |
 | OpenAI | Built-in web search system used by ChatGP | No | Uses Bing API + other sources | No |
+| SearchApi | Third-party search API service that returns Google, Bing, YouTube, Amazon and 100+ other engines' results via MCP | No | Real search results from each engine via scraping | Yes |
 | Serply | Third-party Google Search API service that returns Google web, News and Scholar results via MCP | No | Real Google Search results via scraping | Yes |
 | Tavily | Search API designed specifically for LLMs, AI agents, and automation | No | Mix of search providers + own crawlers + extraction pipeline | Yes |
 | You.com | Developer-focused search platform with web search, content extraction, and AI research via MCP | No | Own search index + multiple web sources + AI synthesis | Yes |
@@ -362,6 +415,7 @@ The cost and rate limit comparison is provided in the table below.
 | Google Search | Yes<br>100 searches/day | Yes<br>$5 for 1,000 queries<br>10,000 queries/day |
 | Google Serper | Yes<br>2,500 queries (one-time) | Yes<br>$50, 50k queries, 50 queries/sec |
 | OpenAI Search | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits |
+| SearchApi Search | Yes<br>100 searches on signup<br>No credit card required | Yes<br>Monthly plans from $40 for 10,000 searches ($4 per 1,000) down to $1 per 1,000 searches at 5,000,000 searches/month<br>Only successful searches are charged<br>Up to 20% of the plan's searches per hour |
 | Serply Search | Yes<br>2,500 credits in the first 30 days<br>No credit card required | Yes<br>Prepaid packs that never expire, from $5 for 2,500 credits ($2.00 per 1,000 requests) down to $0.75 per 1,000 requests<br>1 credit = 1 successful uncached request |
 | Tavily Search | Yes<br>1,000 API credits/month | Yes<br>Pay-as-you-go: $0.008 per credit<br>Monthly plans: $0.0075 - $0.005 per credit |
 | You.com Search | Yes<br>$100 in free credits<br>No credit card required | Yes<br>Web Search: $5 per 1,000 calls<br>Contents: $1 per 1,000 pages<br>Research: from ~$6.50 per 1,000 calls |
@@ -374,6 +428,7 @@ Links for cost and rate limit comparison data:
 2. [Firecrawl Search](https://www.firecrawl.dev/pricing)
 3. [Google Search](https://support.google.com/programmable-search/answer/9069107?hl=en)
 4. [Google Serper](https://serper.dev/)
-5. [Serply Search](https://serply.io/pricing)
-6. [Tavily Search](https://www.tavily.com/#pricing)
-7. [You.com Search](https://you.com/pricing)
+5. [SearchApi Search](https://www.searchapi.io/pricing)
+6. [Serply Search](https://serply.io/pricing)
+7. [Tavily Search](https://www.tavily.com/#pricing)
+8. [You.com Search](https://you.com/pricing)

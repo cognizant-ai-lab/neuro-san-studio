@@ -1,0 +1,93 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+# Requirement to use this agent network:
+    # - neuro-san>=0.6.24
+    # - SEARCHAPI_MCP_TOKEN. Sign up at https://www.searchapi.io (100 free searches, no credit card required) and
+    #   create an MCP integration at https://www.searchapi.io/mcp_integrations; the integration page gives the token
+    # - Use MCP_SERVERS_INFO_FILE for authentication. See ../../neuro_san_studio/mcp/mcp_info.hocon and ../../docs/user_guide.md#authentication
+
+{
+    # Optional metadata describing this agent network
+    "metadata": {
+        "description": "Agent network with a single agent that can search Google, Bing, YouTube, Amazon and 100+ other engines through the SearchApi MCP server.",
+        "tags": ["tool", "searchapi_search"]
+        "sample_queries": [
+            "Search the web for the latest news on AI agents.",
+            "Find recent news articles about multi-agent systems.",
+            "Find the most cited papers on consensus in multi-agent systems.",
+            "Find YouTube videos that explain the Model Context Protocol."
+        ]
+    },
+
+    include "registries/expertise_scoping_instructions.hocon",
+
+    # Load the shared LLM configuration from a single source of truth.
+    # This allows users to change the model in one file rather than
+    # modifying the configuration for each agent network.
+    # Note that the file path here is relative to the root level of the repo.
+    include "config/llm_config.hocon",
+
+    "tools": [
+        # This first agent definition is regarded as the "Front Man", which
+        # does all the talking to the outside world/client.
+        #
+        # Some disqualifications from being a front man:
+        #   1) Cannot use a CodedTool "class" definition
+        #   2) Cannot use a Tool "toolbox" definition
+        #
+        # Besides the first agent being the front man, these tool definitions
+        # do not have to be in any particular order. How they are linked and
+        # call each other is defined within their own specs.
+        # This could be a graph, potentially even with cycles.
+        {
+            "name": "searchapi_searcher",
+
+            "function": {
+                "description": "Assist caller with searching Google, Bing, YouTube, Amazon and other engines through the SearchApi MCP server.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "user_inquiry": {
+                            "type": "string",
+                            "description": "An inquiry from a user."
+                        },
+                    },
+                    "required": ["user_inquiry"]
+                }
+            },
+
+            "instructions": """
+Use your tools to respond to the inquiry.
+
+The tools are named after the engine they wrap. Pick the one that matches what
+the user is asking for:
+- the Google web search tool for general web results.
+- Google News for current events and recent reporting.
+- Google Scholar for academic papers and citation counts.
+- a dedicated engine when one matches the task, such as YouTube for videos,
+  Amazon or Google Shopping for products and Google Maps for places.
+
+SearchApi returns each engine's real results, so Google search operators such
+as quoted phrases, OR, -exclusions, site:, filetype:, and before:/after: can be
+passed through in the query as written. Each tool call counts as one API
+request, so keep the number of results small and ask for another page only
+when the first did not answer.
+""" ${expertise_scoping_instructions},
+            "tools": ["https://www.searchapi.io/mcp"]
+        },
+    ]
+}
