@@ -154,8 +154,10 @@
     # REST API key: the MCP server only accepts an MCP token. Each tool call counts as one API request.
     # Set the SEARCHAPI_MCP_TOKEN environment variable, then uncomment this section to enable.
     # There is no "tools" list here on purpose: the integration decides which tools the server exposes, and
-    # neuro-san loads every tool the server exposes when the list is absent. Add a "tools" list with the names
-    # the server reports to narrow it further.
+    # neuro-san loads every tool the server exposes when the list is absent. An integration with every tool
+    # exposes over 300, more than the 128 tools an OpenAI model accepts in one request, so either pick fewer
+    # engines in the integration, add a "tools" list here, or name the tools in the agent, as
+    # registries/tools/searchapi_search.hocon does.
     # The same URL also supports OAuth for clients that can run the sign-in flow; the token header is the route
     # for a server-side config like this file.
     # Docs: https://www.searchapi.io/integrations/mcp

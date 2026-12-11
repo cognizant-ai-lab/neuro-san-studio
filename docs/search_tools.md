@@ -215,9 +215,9 @@ with Neuro SAN via the Model Context Protocol (MCP), through a single hosted MCP
 
 Which tools the server exposes is decided on the SearchApi side rather than in `mcp_info.hocon`: an MCP
 integration is created in the account and given a name and a set of tools, all of them or only the engines you
-need, and the server then exposes exactly that set. The tools are named after the engine they wrap (Google Search,
-Google News, Google Scholar, Bing Search, YouTube Search, Amazon Search, Google Maps Search and so on), and each
-tool call counts as one API request against the account's plan.
+need, and the server then exposes exactly that set. The tools are named after the engine they wrap (`google_search_light`,
+`google_news_light`, `google_scholar`, `bing_search`, `youtube_search`, `amazon_search`, `google_maps_search` and so
+on), and each tool call counts as one API request against the account's plan.
 
 Because SearchApi returns real Google results, Google's own query syntax works as written: quoted phrases, `OR`
 groups, `-exclusions`, `site:`, `filetype:`, and `before:`/`after:` bounds can be passed through in the query
@@ -245,8 +245,11 @@ and set the `SEARCHAPI_MCP_TOKEN` environment variable.
 The server authenticates a server-side configuration like `mcp_info.hocon` with a bare `X-MCP-Token` header rather
 than `Authorization: Bearer`, which is why its block in
 [mcp\_info.hocon](../neuro_san_studio/mcp/mcp_info.hocon) sets `X-MCP-Token` directly. The same URL also
-supports OAuth for clients that can run the sign-in flow. The block has no `tools` list, so neuro-san loads every
-tool the integration exposes; add a `tools` list to narrow it further once you can see the tool names.
+supports OAuth for clients that can run the sign-in flow. The block has no `tools` list, so an agent that names the
+URL alone loads every tool the integration exposes. An integration with every tool exposes over 300, more than the
+128 tools an OpenAI model accepts in one request, so the example network names the 11 tools it uses with the
+dictionary form `{"url": "https://www.searchapi.io/mcp", "tools": [...]}`. Do the same for your own agents, add a
+`tools` list to this block, or create the integration with only the engines you need.
 
 The server's own setup page, with the client examples and the list of tool bundles, is at
 [https://www.searchapi.io/integrations/mcp](https://www.searchapi.io/integrations/mcp).

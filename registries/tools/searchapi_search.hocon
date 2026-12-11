@@ -75,11 +75,13 @@ Use your tools to respond to the inquiry.
 
 The tools are named after the engine they wrap. Pick the one that matches what
 the user is asking for:
-- the Google web search tool for general web results.
-- Google News for current events and recent reporting.
-- Google Scholar for academic papers and citation counts.
-- a dedicated engine when one matches the task, such as YouTube for videos,
-  Amazon or Google Shopping for products and Google Maps for places.
+- google_search_light for general web results, or bing_search for Bing's.
+- google_news_light for current events and recent reporting.
+- google_scholar for academic papers and citation counts.
+- a dedicated engine when one matches the task: youtube_search for videos,
+  amazon_search or google_shopping_light for products, google_maps_search for
+  places, google_images_light for images, google_jobs for job listings and
+  google_trends for search interest over time.
 
 SearchApi returns each engine's real results, so Google search operators such
 as quoted phrases, OR, -exclusions, site:, filetype:, and before:/after: can be
@@ -87,7 +89,26 @@ passed through in the query as written. Each tool call counts as one API
 request, so keep the number of results small and ask for another page only
 when the first did not answer.
 """ ${expertise_scoping_instructions},
-            "tools": ["https://www.searchapi.io/mcp"]
+            # An integration with every SearchApi tool exposes over 300 of them, more than the
+            # 128 tools an OpenAI model accepts in one request, so this agent names the ones it uses.
+            "tools": [
+                {
+                    "url": "https://www.searchapi.io/mcp",
+                    "tools": [
+                        "google_search_light",
+                        "google_news_light",
+                        "google_scholar",
+                        "google_images_light",
+                        "google_shopping_light",
+                        "google_maps_search",
+                        "google_jobs",
+                        "google_trends",
+                        "bing_search",
+                        "youtube_search",
+                        "amazon_search"
+                    ]
+                }
+            ]
         },
     ]
 }
