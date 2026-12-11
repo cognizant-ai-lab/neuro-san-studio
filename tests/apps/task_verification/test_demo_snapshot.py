@@ -31,6 +31,7 @@ from apps.task_verification.verifier_app import VerifierApp
 from task_verification.pto_provenance.anchor_log import AnchorLog
 from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.hr_database import HrDatabase
+from task_verification.pto_provenance.intent_monitor_middleware import IntentMonitorMiddleware
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
 
@@ -80,6 +81,27 @@ class TestDemoSnapshot:
         data: dict[str, Any] = {**nodes[index].get("data", {}), **change}
         RecordTamperer(ProvenanceMiddleware.LIVE_RECORD).edit(index, nodes[index].get("hash"), data, "edit")
         return index
+
+    @staticmethod
+    def monitor_turn() -> None:
+        """Record one turn the way the intent monitor does: the employee's confirmed request, then one matching hop."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        confirmed: dict[str, Any] = {
+            "text": "request: pto\nstart_date: 2026-12-03\nend_date: 2026-12-03",
+            "dates": dates,
+        }
+        hop: dict[str, Any] = {
+            "agent": "HR",
+            "callee": "AbsenceManagement",
+            "booking": False,
+            "mode": "Fulfill",
+            "label": "match",
+            "found": [dates],
+            "expected": [dates],
+            "unmatched": [],
+        }
+        IntentMonitorMiddleware(agent="MyIntranet").record("intent_confirmed", {"requests": [confirmed]})
+        IntentMonitorMiddleware(agent="HR").record("hop_check", hop)
 
     @staticmethod
     def snapshot() -> dict[str, Any]:
@@ -151,3 +173,42 @@ class TestDemoSnapshot:
         """A file caught mid-write is not damage: the app sends nothing, and the next tick reads it whole."""
         ProvenanceMiddleware.LIVE_RECORD.write_text('{"nodes": [', encoding="utf-8")
         assert VerifierApp(AgentChat("localhost", 0)).build_state() is None
+
+    def test_genuine_monitor_record_has_no_damage(self) -> None:
+        """Untouched, the A2A Monitor shows the confirmed request and the hop with the label it was given."""
+        self.monitor_turn()
+        confirmed, hop = self.snapshot().get("hops")
+        assert confirmed.get("malformed") == []
+        assert confirmed.get("requests")[0].get("dates") == ["2026-12-03", "2026-12-03"]
+        assert hop.get("malformed") == []
+        assert hop.get("label") == "match"
+
+    def test_hop_with_null_dates_is_shown_as_damage(self) -> None:
+        """The same damage as args: null, on a hop: the hop is labeled malformed, and its node is flagged too."""
+        self.monitor_turn()
+        index: int = self.edit("hop_check", {"found": None})
+        state: dict[str, Any] = self.snapshot()
+        hop: dict[str, Any] = state.get("hops")[1]
+        assert hop.get("label") == DemoSnapshot.MALFORMED_HOP  # not "match": the evidence for it is damaged
+        assert hop.get("malformed") == ["found is null, expected a list"]
+        assert hop.get("found") == []
+        assert state.get("record").get("nodes")[index].get("malformed") == ["found is null, expected a list"]
+
+    def test_unreadable_items_are_named_and_the_rest_kept(self) -> None:
+        """Inside a list, each item that is not a date pair is named; the readable ones still show."""
+        self.monitor_turn()
+        self.edit("hop_check", {"expected": [["2026-12-03", "2026-12-03"], ["2026-12-03"], None]})
+        hop: dict[str, Any] = self.snapshot().get("hops")[1]
+        assert hop.get("malformed") == [
+            "expected[1] is a list, expected a [start, end] pair of dates",
+            "expected[2] is null, expected a [start, end] pair of dates",
+        ]
+        assert hop.get("expected") == [["2026-12-03", "2026-12-03"]]
+
+    def test_unreadable_confirmed_request_is_named(self) -> None:
+        """A confirmed request without text and dates is left out of T on the page, and named as damage."""
+        self.monitor_turn()
+        self.edit("intent_confirmed", {"requests": [{"text": 5}]})
+        confirmed: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert confirmed.get("requests") == []
+        assert confirmed.get("malformed") == ["requests[0] is an object, expected an object with text and dates"]

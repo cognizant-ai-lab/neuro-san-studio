@@ -59,9 +59,10 @@ class VerifierPage {
         not_executed: "Not executed",
         after_booking: "After booking",
         unchecked: "Unchecked",
+        malformed: "Damaged record",  // the hop's node cannot be read (DemoSnapshot.hop_entry)
     };
     static HOP_TONE = {match: "good", drift: "bad", out_of_order: "warn", no_dates: "warn",
-        unexpected_call: "bad", not_executed: "bad", after_booking: "warn", unchecked: "muted"};
+        unexpected_call: "bad", not_executed: "bad", after_booking: "warn", unchecked: "muted", malformed: "bad"};
 
     constructor() {
         this.state = null;            // the latest verifier state
@@ -468,6 +469,7 @@ class VerifierPage {
             unexpected_call: ["unexpected booking", "unexpected bookings"],
             not_executed: ["confirmed leave never booked", "confirmed leaves never booked"],
             after_booking: ["hop after the booking", "hops after the booking"],
+            malformed: ["damaged hop record", "damaged hop records"],
         };
         const [one, many] = phrases[label] || [label, label];
         return `${count} ${count === 1 ? one : many}`;
@@ -748,15 +750,20 @@ class VerifierPage {
     hopRow(entry) {
         const pairs = (list) => list.map(([start, end]) => this.dates(start, end)).join(", ");
         if (entry.kind === "confirmed") {
+            const damaged = entry.malformed.length
+                ? `<span class="wrong"> damaged: ${this.esc(entry.malformed.join("; "))}</span>` : "";
             return `<li class="hop confirmed"><span class="hop-time">${this.esc(this.time(entry.time))}</span>`
                 + `<span class="hop-route">Employee confirmed</span>`
-                + `<span class="hop-dates">${this.esc(pairs(entry.requests.map((request) => request.dates)))}</span></li>`;
+                + `<span class="hop-dates">${this.esc(pairs(entry.requests.map((request) => request.dates)))}`
+                + `${damaged}</span></li>`;
         }
         const tone = VerifierPage.HOP_TONE[entry.label] || "";
         const route = entry.callee ? `${entry.agent} → ${entry.callee}` : `${entry.agent}: end of turn`;
         const kind = entry.booking ? "booking" : (entry.mode || "");
         let detail = "";
-        if (entry.label === "drift") {
+        if (entry.label === "malformed") {
+            detail = `<span class="wrong">${this.esc(entry.malformed.join("; "))}</span>`;
+        } else if (entry.label === "drift") {
             detail = `carried <span class="wrong">${this.esc(pairs(entry.unmatched))}</span>`
                 + ` <span class="vs">≠ T</span> ${this.esc(pairs(entry.expected))}`;
         } else if (entry.label === "not_executed") {

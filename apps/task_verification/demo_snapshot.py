@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +50,14 @@ class DemoSnapshot:
         "tool_call": {"args": dict},
         "tool_reply": {"idempotency_key": str},
         "verification": {"idempotency_key": str, "rows": list, "problems": list, "overlapping": list},
+        # The intent monitor's nodes (IntentMonitorMiddleware); the items in their lists are checked in hops().
+        "hop_check": {"label": str, "found": list, "expected": list, "unmatched": list},
+        "intent_confirmed": {"requests": list},
     }
+    # The lists of date pairs a hop_check holds, each item [start_date, end_date].
+    HOP_PAIRS: tuple[str, ...] = ("found", "expected", "unmatched")
+    # The label a hop gets when its record cannot be read, instead of the label it holds.
+    MALFORMED_HOP: str = "malformed"
     # JSON's names for Python's types, to say what a field holds in the words the node editor shows.
     JSON_TYPES: dict[type, str] = {
         type(None): "null",
@@ -179,34 +187,80 @@ class DemoSnapshot:
         }
         return labels.get(node.get("kind"), node.get("kind", ""))
 
-    @staticmethod
-    def hops(graph: ProvenanceGraph) -> list[dict[str, Any]]:
+    @classmethod
+    def hops(cls, graph: ProvenanceGraph) -> list[dict[str, Any]]:
         """
         :return: The intent monitor's record, oldest first (IntentMonitorMiddleware): each turn's confirmed
             requests, and each hop's label with the dates found and expected.
         """
         entries: list[dict[str, Any]] = []
         for node in graph.nodes:
-            data: dict[str, Any] = node.get("data", {})
             if node.get("kind") == "intent_confirmed":
-                entries.append({"kind": "confirmed", "time": node.get("time"), "requests": data.get("requests", [])})
+                entries.append(cls.confirmed_entry(node))
             elif node.get("kind") == "hop_check":
-                entries.append(
-                    {
-                        "kind": "hop",
-                        "time": node.get("time"),
-                        "hash": node.get("hash"),
-                        "agent": data.get("agent"),
-                        "callee": data.get("callee"),
-                        "booking": data.get("booking"),
-                        "mode": data.get("mode"),
-                        "label": data.get("label"),
-                        "found": data.get("found", []),
-                        "expected": data.get("expected", []),
-                        "unmatched": data.get("unmatched", []),
-                    }
-                )
+                entries.append(cls.hop_entry(node))
         return entries
+
+    @classmethod
+    def confirmed_entry(cls, node: dict[str, Any]) -> dict[str, Any]:
+        """:return: The requests the employee confirmed, without any the page cannot read (listed in malformed)."""
+        requests: list[Any] = cls.readable_data(node).get("requests", [])
+        malformed: list[str] = cls.shape_problems(node) + cls.unreadable_items(
+            "requests", requests, cls.is_request, "an object with text and dates"
+        )
+        return {
+            "kind": "confirmed",
+            "time": node.get("time"),
+            "requests": [request for request in requests if cls.is_request(request)],
+            "malformed": malformed,
+        }
+
+    @classmethod
+    def hop_entry(cls, node: dict[str, Any]) -> dict[str, Any]:
+        """
+        :return: One hop as the A2A Monitor lists it. If any part cannot be read, the label is MALFORMED_HOP and
+            malformed says why: the label the node holds is not shown, since the evidence for it is damaged.
+        """
+        data: dict[str, Any] = cls.readable_data(node)
+        pairs: dict[str, list[Any]] = {field: data.get(field, []) for field in cls.HOP_PAIRS}
+        malformed: list[str] = cls.shape_problems(node) + [
+            problem
+            for field, items in pairs.items()
+            for problem in cls.unreadable_items(field, items, cls.is_date_pair, "a [start, end] pair of dates")
+        ]
+        return {
+            "kind": "hop",
+            "time": node.get("time"),
+            "hash": node.get("hash"),
+            "agent": data.get("agent"),
+            "callee": data.get("callee"),
+            "booking": data.get("booking"),
+            "mode": data.get("mode"),
+            "label": cls.MALFORMED_HOP if malformed else data.get("label"),
+            **{field: [pair for pair in items if cls.is_date_pair(pair)] for field, items in pairs.items()},
+            "malformed": malformed,
+        }
+
+    @classmethod
+    def unreadable_items(
+        cls, field: str, items: list[Any], readable: Callable[[Any], bool], expected: str
+    ) -> list[str]:
+        """:return: One problem per item of the list the page cannot read ("found[0] is null, expected ...")."""
+        return [
+            f"{field}[{index}] is {cls.json_type(item)}, expected {expected}"
+            for index, item in enumerate(items)
+            if not readable(item)
+        ]
+
+    @staticmethod
+    def is_date_pair(value: Any) -> bool:
+        """:return: Whether the value is [start_date, end_date] as text, the way the monitor records dates."""
+        return isinstance(value, list) and len(value) == 2 and all(isinstance(part, str) for part in value)
+
+    @classmethod
+    def is_request(cls, value: Any) -> bool:
+        """:return: Whether the value is a confirmed request as the monitor records it: {text, dates}."""
+        return isinstance(value, dict) and isinstance(value.get("text"), str) and cls.is_date_pair(value.get("dates"))
 
     def calls(self, graph: ProvenanceGraph) -> list[dict[str, Any]]:
         """:return: One entry per verification: its steps, what was asked, said and written, and the verdicts."""
