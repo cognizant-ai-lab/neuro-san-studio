@@ -64,5 +64,6 @@ repository root (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 - **Local only.** The page listens on 127.0.0.1, because its controls can forge the record and edit the database.
 - **One presenter.** The app and the middleware keep one session's state at a time.
-- **No tests.** Like the other apps in `apps/`; the method it shows is tested in
+- **Tests cover what the page reads**, so a damaged record cannot stop it:
+  [tests/apps/task_verification/](../../tests/apps/task_verification/). The method it shows is tested in
   [task_verification/pto_provenance/tests/](../../task_verification/pto_provenance/tests/).
