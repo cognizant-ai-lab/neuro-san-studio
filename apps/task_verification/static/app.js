@@ -552,6 +552,9 @@ class VerifierPage {
             : `<div class="recheck disagrees">Re-check now: ${this.esc(now)}</div>`;
         const problems = call.problems.length
             ? `<ul class="problems">${call.problems.map((p) => `<li>${this.esc(p)}</li>`).join("")}</ul>` : "";
+        // Parts of the record this call cannot be read from (DemoSnapshot.shape_problems): shown, not skipped.
+        const damaged = call.damaged.length
+            ? `<div class="recheck disagrees">Damaged record: ${this.esc(call.damaged.join("; "))}</div>` : "";
 
         return `<article class="request" id="request-${call.number}">
             <div class="request-head">
@@ -566,7 +569,7 @@ class VerifierPage {
                 <div class="col"><h4>Tool told the agent</h4>${toolSaid}</div>
                 <div class="col${mismatch}"><h4>HR database holds</h4>${database}</div>
             </div>
-            <div class="request-foot">${this.queryLine(call)}${problems}${recheck}</div>
+            <div class="request-foot">${this.queryLine(call)}${problems}${damaged}${recheck}</div>
         </article>`;
     }
 
@@ -729,9 +732,13 @@ class VerifierPage {
         this.byId("check-session").disabled = !record;
 
         if (!record) {
-            this.setPill("record-pill", "", "Record: no calls yet");
+            // record_error: the file is there but cannot be read (VerifierApp.read_snapshot); Restore may fix it.
+            const error = this.state.record_error;
+            this.setPill("record-pill", error ? "bad" : "", error ? "Record: unreadable" : "Record: no calls yet");
             this.byId("checks").innerHTML = "";
-            this.byId("chain").innerHTML = '<li class="empty">Empty.</li>';
+            this.byId("chain").innerHTML = error
+                ? `<li class="empty unreadable">Cannot read the record: ${this.esc(error)}</li>`
+                : '<li class="empty">Empty.</li>';
             this.showRecordView(false);
             this.closeEditor();
             return;
@@ -757,7 +764,8 @@ class VerifierPage {
             const checks = node.kind === "verification" && node.parents.length > 1
                 ? ` · checks ${this.short(node.parents[node.parents.length - 1])}` : "";
             const selected = this.selected && this.selected.index === node.index ? " selected" : "";
-            return `<li class="node depth-${depth}${broken ? " broken" : ""}${selected}"
+            const malformed = node.malformed.length ? " malformed" : "";
+            return `<li class="node depth-${depth}${broken ? " broken" : ""}${malformed}${selected}"
                     data-index="${node.index}" data-hash="${this.esc(node.hash)}" data-parents="${this.esc(node.parents.join(" "))}">
                 <span class="kind ${this.esc(node.kind)}">${this.esc(node.kind)}</span>
                 <span class="text" title="${this.esc(node.label)}">${this.esc(node.label)}${this.esc(checks)}</span>

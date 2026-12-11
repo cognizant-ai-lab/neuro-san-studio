@@ -51,7 +51,7 @@ from task_verification.pto_provenance.provenance_middleware import ProvenanceMid
 from task_verification.pto_provenance.session_switch import SessionSwitch
 
 
-class VerifierApp:
+class VerifierApp:  # pylint: disable=too-many-instance-attributes  # each holds page state, documented in __init__
     """
     The PTO verification demo: the employee's chat with the agent and the verifier's view, on one page.
 
@@ -89,6 +89,7 @@ class VerifierApp:
         self.chat: AgentChat = chat
         self.pages: set[WebSocket] = set()  # every open page
         self.last_state: str | None = None  # the state last pushed, as JSON, to push only changes
+        self.record_error: str | None = None  # the last error reading the record, to log each one once
         # The latest agent_status and record_check events, sent again to each page that opens later.
         self.latest: dict[str, dict[str, Any]] = {"agent_status": {"status": "offline", "agents": []}}
         self.chat_task: asyncio.Task | None = None  # the turn in flight; one at a time
@@ -173,12 +174,32 @@ class VerifierApp:
     def build_state(self) -> dict[str, Any] | None:
         """:return: The snapshot plus whether a forgery is on disk, or None if the record was half-written."""
         try:
-            state: dict[str, Any] = DemoSnapshot(self.RECORD).build()
+            state: dict[str, Any] = self.read_snapshot(DemoSnapshot(self.RECORD))
         except (json.JSONDecodeError, sqlite3.OperationalError):
             return None  # caught the record or the database mid-write; the next tick reads it whole
         state["forged"] = RecordTamperer(self.RECORD).is_forged()
         state["db_edited"] = HrDatabaseEditor.is_edited()
         return state
+
+    def read_snapshot(self, snapshot: DemoSnapshot) -> dict[str, Any]:
+        """
+        :return: The snapshot, or, if the record has a shape DemoSnapshot does not handle, the snapshot without it and
+            the reason (record_error). Either way the page keeps updating and its Restore button keeps working: an
+            error here would end the watcher and break every page's connection (both call push_state).
+        :raises json.JSONDecodeError, sqlite3.OperationalError: If a file was read mid-write; ask again.
+        """
+        try:
+            state: dict[str, Any] = snapshot.build()
+            self.record_error = None
+            return state
+        except json.JSONDecodeError:
+            raise  # half-written, not malformed (JSONDecodeError is a ValueError, caught below)
+        except (AttributeError, TypeError, ValueError) as error:
+            reason: str = f"{type(error).__name__}: {error}"
+            if reason != self.record_error:  # the watcher asks twice a second: log each new error once, in full
+                self.logger.exception("Cannot read the record %s", self.RECORD)
+            self.record_error = reason
+            return snapshot.unreadable(reason)
 
     async def on_chat(self, data: dict[str, Any]) -> None:
         """The employee sent a message: run the turn as its own task, so the page's other events keep working."""

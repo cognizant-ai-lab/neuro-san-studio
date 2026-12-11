@@ -36,7 +36,29 @@ class DemoSnapshot:
     the anchor log, the HR database (read-only) and the fault file, and re-checks each verdict against the database.
     It does not check the record's integrity: that runs only when the presenter asks (RecordCheck). It breaks each
     call into the six steps the middleware went through.
+
+    The record is what a forger edits (RecordTamperer), so a node's data may hold anything. A field of the wrong type
+    is reported on its node and its call (malformed, damaged) and left out, never used: the page shows the damage as
+    evidence instead of failing on it. The page's live updates depend on this (VerifierApp.watch).
     """
+
+    # The type each field of a node's data must have, by node kind, for the page to read it. A missing field is
+    # allowed (the page shows a default); a field of another type, null included, is damage.
+    SHAPES: dict[str, dict[str, type]] = {
+        "tool_call": {"args": dict},
+        "tool_reply": {"idempotency_key": str},
+        "verification": {"idempotency_key": str, "rows": list, "problems": list, "overlapping": list},
+    }
+    # JSON's names for Python's types, to say what a field holds in the words the node editor shows.
+    JSON_TYPES: dict[type, str] = {
+        type(None): "null",
+        bool: "true or false",
+        int: "a number",
+        float: "a number",
+        str: "text",
+        list: "a list",
+        dict: "an object",
+    }
 
     def __init__(self, record_path: Path) -> None:
         """:param record_path: The graph the middleware saves after every verification."""
@@ -44,16 +66,32 @@ class DemoSnapshot:
 
     def build(self) -> dict[str, Any]:
         """
-        :return: fault, faults, record (None before the first call) and calls (oldest first).
+        :return: fault, faults, database, record (None before the first call), calls (oldest first) and
+            record_error (None: the record was read).
         :raises json.JSONDecodeError: If the record was read while the middleware was writing it; ask again.
         """
         graph: ProvenanceGraph | None = ProvenanceGraph.load(self.record_path) if self.record_path.exists() else None
         return {
+            **self.surroundings(),
+            "record": self.record(graph) if graph else None,
+            "calls": self.calls(graph) if graph else [],
+            "record_error": None,
+        }
+
+    def unreadable(self, reason: str) -> dict[str, Any]:
+        """
+        :param reason: Why the record could not be read.
+        :return: The same keys as build(), without the record, so the page still shows the database and its controls.
+        """
+        return {**self.surroundings(), "record": None, "calls": [], "record_error": reason}
+
+    @staticmethod
+    def surroundings() -> dict[str, Any]:
+        """:return: What the page shows besides the record: the fault switch and the HR database."""
+        return {
             "fault": FaultSwitch.current(),
             "faults": [{"name": name, "description": text} for name, text in FaultSwitch.DESCRIPTIONS.items()],
             "database": HrDatabaseView.read(),
-            "record": self.record(graph) if graph else None,
-            "calls": self.calls(graph) if graph else [],
         }
 
     def record(self, graph: ProvenanceGraph) -> dict[str, Any]:
@@ -73,6 +111,7 @@ class DemoSnapshot:
 
     def node(self, index: int, node: dict[str, Any]) -> dict[str, Any]:
         """:return: One node as the page lists it, unchecked."""
+        malformed: list[str] = self.shape_problems(node)
         return {
             "index": index,
             "kind": node.get("kind"),
@@ -80,14 +119,46 @@ class DemoSnapshot:
             "hash": node.get("hash"),
             "prev": node.get("prev"),
             "parents": node.get("parents", []),
-            "label": self.label(node),
-            "data": node.get("data", {}),  # for the page's node editor
+            "label": f"malformed: {'; '.join(malformed)}" if malformed else self.label(node),
+            "malformed": malformed,
+            "data": node.get("data", {}),  # for the page's node editor, as it is on disk, so it can be put right
         }
 
-    @staticmethod
-    def label(node: dict[str, Any]) -> str:
+    @classmethod
+    def shape_problems(cls, node: dict[str, Any]) -> list[str]:
+        """:return: Each part of the node's data the page cannot read, in plain words ("args is null, ...")."""
+        data: Any = node.get("data", {})
+        if not isinstance(data, dict):
+            return [f"data is {cls.json_type(data)}, expected an object"]
+        expected: dict[str, type] = cls.SHAPES.get(node.get("kind"), {})
+        return [
+            f"{field} is {cls.json_type(data.get(field))}, expected {cls.JSON_TYPES.get(kind)}"
+            for field, kind in expected.items()
+            if field in data and not isinstance(data.get(field), kind)
+        ]
+
+    @classmethod
+    def readable_data(cls, node: dict[str, Any]) -> dict[str, Any]:
+        """:return: The node's data without the fields shape_problems() reports, so the rest can still be read."""
+        data: Any = node.get("data", {})
+        if not isinstance(data, dict):
+            return {}
+        expected: dict[str, type] = cls.SHAPES.get(node.get("kind"), {})
+        return {
+            field: value
+            for field, value in data.items()
+            if field not in expected or isinstance(value, expected.get(field))
+        }
+
+    @classmethod
+    def json_type(cls, value: Any) -> str:
+        """:return: What the value is, in JSON's words ("null", "a list")."""
+        return cls.JSON_TYPES.get(type(value), type(value).__name__)
+
+    @classmethod
+    def label(cls, node: dict[str, Any]) -> str:
         """:return: One short line saying what the node holds."""
-        data: dict[str, Any] = node.get("data", {})
+        data: dict[str, Any] = cls.readable_data(node)
         args: dict[str, Any] = data.get("args", {})
         labels: dict[str, str] = {
             "run": "session started",
@@ -103,7 +174,7 @@ class DemoSnapshot:
         """:return: One entry per verification: its steps, what was asked, said and written, and the verdicts."""
         by_hash: dict[str, dict[str, Any]] = {node.get("hash"): node for node in graph.nodes}
         replies: dict[str, dict[str, Any]] = {
-            node.get("data", {}).get("idempotency_key"): node
+            self.readable_data(node).get("idempotency_key"): node
             for node in graph.nodes
             if node.get("kind") == "tool_reply"
         }
@@ -114,8 +185,9 @@ class DemoSnapshot:
             for number, verification in enumerate(verifications, start=1)
         ]
 
-    @staticmethod
+    @classmethod
     def call(
+        cls,
         number: int,
         verification: dict[str, Any],
         by_hash: dict[str, dict[str, Any]],
@@ -123,23 +195,24 @@ class DemoSnapshot:
         anchored: set[str],
     ) -> dict[str, Any]:
         """:return: The page's view of one verified call."""
-        data: dict[str, Any] = verification.get("data", {})
+        data: dict[str, Any] = cls.readable_data(verification)
         key: str = data.get("idempotency_key", "")
         # A verification's last parent is the tool_call it checked (see ProvenanceMiddleware step 7).
         parents: list[str] = verification.get("parents", [])
         call: dict[str, Any] = by_hash.get(parents[-1], {}) if parents else {}
         reply_node: dict[str, Any] = replies.get(key, {})
-        args: dict[str, Any] = call.get("data", {}).get("args", {})
-        reply: str = str(reply_node.get("data", {}).get("reply", ""))
+        args: dict[str, Any] = cls.readable_data(call).get("args", {})
+        reply: str = str(cls.readable_data(reply_node).get("reply", ""))
         rows: list[dict[str, Any]] = data.get("rows", [])
-        # Independent re-check: look the key up in the database again now, and judge it again.
-        rows_now: list[dict[str, Any]] = HrDatabase.requests_with_key(key)
-        recheck: dict[str, Any] = PtoVerifier.check(
-            args, reply, rows_now, HrDatabase.overlapping_requests(rows_now, key)
-        )
+        # Every part of this call the page cannot read, named by the node it is in.
+        damaged: list[str] = [
+            f"{node.get('kind')}: {problem}"
+            for node in (call, reply_node, verification)
+            for problem in cls.shape_problems(node)
+        ]
         return {
+            **cls.recheck(key, args, reply, damaged),
             "query": HrDatabaseView.VERIFIER_QUERY.replace("?", f"'{key}'"),
-            "rows_now": len(rows_now),
             "overlapping": data.get("overlapping", []),
             "number": number,
             "time": verification.get("time"),
@@ -152,7 +225,7 @@ class DemoSnapshot:
             "rows": rows,
             "verdict": data.get("verdict"),
             "problems": data.get("problems", []),
-            "recheck": {"verdict": recheck.get("verdict"), "problems": recheck.get("problems")},
+            "damaged": damaged,
             "steps": [
                 {"name": "Tagged", "detail": f"hidden key {key[:8]}", "done": bool(key)},
                 {"name": "Recorded request", "detail": f"node {str(call.get('hash'))[:8]}", "done": bool(call)},
@@ -169,6 +242,25 @@ class DemoSnapshot:
                     "done": verification.get("hash") in anchored,
                 },
             ],
+        }
+
+    @staticmethod
+    def recheck(key: str, args: dict[str, Any], reply: str, damaged: list[str]) -> dict[str, Any]:
+        """
+        Independent re-check: look the key up in the database again now, and judge the call again. Skipped when part
+        of the call is unreadable: judging what is left would give a verdict about a request nobody made.
+
+        :return: rows_now (rows under the key now) and recheck (verdict and problems).
+        """
+        rows_now: list[dict[str, Any]] = HrDatabase.requests_with_key(key)
+        result: dict[str, Any] = (
+            {"verdict": "unreadable", "problems": damaged}
+            if damaged
+            else PtoVerifier.check(args, reply, rows_now, HrDatabase.overlapping_requests(rows_now, key))
+        )
+        return {
+            "rows_now": len(rows_now),
+            "recheck": {"verdict": result.get("verdict"), "problems": result.get("problems")},
         }
 
     @staticmethod

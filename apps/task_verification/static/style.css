@@ -458,6 +458,7 @@ textarea {
 
 .chain { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding-block: 6px; }
 .chain > .empty { padding: 4px 12px; }
+.chain > .empty.unreadable { color: var(--bad); }
 .chain li.node {
     position: relative;
     display: grid;
@@ -478,6 +479,7 @@ textarea {
 .chain li.node:hover, .chain li.node.linked { background: var(--tint); }
 .chain li.node.broken { background: var(--bad-bg); }
 .chain li.node.broken::after { border-color: var(--bad); background: var(--bad); }
+.chain li.node.malformed .text { color: var(--bad); } /* data the page cannot read (DemoSnapshot.shape_problems) */
 .chain .depth-1 .kind { margin-left: 10px; }
 .chain .depth-2 .kind { margin-left: 20px; }
 .chain .depth-3 .kind { margin-left: 30px; }
