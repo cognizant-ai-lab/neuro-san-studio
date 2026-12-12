@@ -144,6 +144,32 @@
     #     # See https://developers.google.com/maps/ai/grounding-lite for more details on the tools and how to get started.
     # },
 
+    # SearchApi MCP — Google (web, News, Scholar, Images, Maps, Shopping, Flights, Hotels, Jobs, Trends), Bing,
+    # DuckDuckGo, YouTube, Amazon and 100+ other engines as structured JSON, through SearchApi's hosted MCP server.
+    # Like Serper and Serply, SearchApi does not run a search engine of its own: it returns each engine's real
+    # results, so Google's own query syntax works as written.
+    # Sign up at https://www.searchapi.io (100 free searches, no credit card required), then create an MCP
+    # integration at https://www.searchapi.io/mcp_integrations: name it and pick its tools, all of them or only
+    # the engines you need. The integration page gives you the MCP token for the header below. It is not the
+    # REST API key: the MCP server only accepts an MCP token. Each tool call counts as one API request.
+    # Set the SEARCHAPI_MCP_TOKEN environment variable, then uncomment this section to enable.
+    # There is no "tools" list here on purpose: the integration decides which tools the server exposes, and
+    # neuro-san loads every tool the server exposes when the list is absent. An integration with every tool
+    # exposes over 300, more than the 128 tools an OpenAI model accepts in one request, so either pick fewer
+    # engines in the integration, add a "tools" list here, or name the tools in the agent, as
+    # registries/tools/searchapi_search.hocon does.
+    # The same URL also supports OAuth for clients that can run the sign-in flow; the token header is the route
+    # for a server-side config like this file.
+    # Docs: https://www.searchapi.io/integrations/mcp
+    # "https://www.searchapi.io/mcp": {
+    #     "http_headers": {
+    #        # SEARCHAPI_MCP_TOKEN is an environment variable that should contain a valid SearchApi MCP token.
+    #        # "${...}" syntax will substitute the value of the environment variable at runtime.
+    #        # Note this is a bare token header, not "Authorization: Bearer".
+    #         "X-MCP-Token": ${SEARCHAPI_MCP_TOKEN}
+    #     }
+    # },
+
     # Serply MCP — Google web, News and Scholar search (and more) via the Serply API.
     # Serply does not run a search engine of its own: it returns real Google results as
     # structured JSON, so Google's own query syntax works as written.
