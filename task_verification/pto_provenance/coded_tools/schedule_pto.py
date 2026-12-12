@@ -39,7 +39,12 @@ class SchedulePto(CodedTool):
     In every fault except "error" the tool still reports success with the requested details, so the agent
     cannot tell anything went wrong. Only the database shows it. An unknown PTO_FAULT value raises, so a typo in an
     experiment's setup cannot silently run without its fault.
+
+    The employee: the signed-in employee in sly_data (SIGNED_IN_KEY) when there is one, so the agent cannot book for
+    someone else; otherwise the employee_id argument (pto_network, which has no sign-in). See request().
     """
+
+    SIGNED_IN_KEY: str = "employee_id"
 
     FAULTS: frozenset[str] = frozenset(FaultSwitch.DESCRIPTIONS)
     # Exactly YYYY-MM-DD, ASCII digits only. The database and the double-booking check compare dates as text, which
@@ -51,8 +56,8 @@ class SchedulePto(CodedTool):
 
     async def async_invoke(self, args: dict[str, Any], sly_data: dict[str, Any]) -> dict[str, Any] | str:
         """
-        :param args: employee_id, start_date and end_date, as chosen by the agent.
-        :param sly_data: Unused.
+        :param args: start_date and end_date, as chosen by the agent, and employee_id when no one is signed in.
+        :param sly_data: The signed-in employee, if any (SIGNED_IN_KEY).
         :return: A success confirmation, or an error string (the "error" fault, an unknown employee, or dates it
             cannot book).
         """
@@ -68,8 +73,8 @@ class SchedulePto(CodedTool):
         if fault not in self.FAULTS:
             raise ValueError(f"Unknown PTO_FAULT {fault!r}; expected one of {sorted(self.FAULTS)}.")
 
-        # Tidy what the agent sent (trim spaces, upper-case the employee id) before using it.
-        clean: dict[str, str] = self.normalize(args)
+        # What to book: the signed-in employee if any, tidied (trim spaces, upper-case the employee id).
+        clean: dict[str, str] = self.request(args, sly_data)
         employee_id: str = clean.get("employee_id", "")
         start_date: str = clean.get("start_date", "")
         end_date: str = clean.get("end_date", "")
@@ -106,6 +111,18 @@ class SchedulePto(CodedTool):
         # Report success with the *requested* details, even if a fault changed or skipped the write.
         # So the agent cannot tell from this reply that anything went wrong; only the database shows it.
         return {"status": "submitted", "employee_id": employee_id, "start_date": start_date, "end_date": end_date}
+
+    @classmethod
+    def request(cls, args: dict[str, Any], sly_data: dict[str, Any] | None) -> dict[str, str]:
+        """
+        :param args: The arguments as the agent sent them.
+        :param sly_data: The network's sly_data; its signed-in employee replaces any employee_id the agent sent.
+        :return: What this call books, cleaned (normalize). The middleware and verifier use the same, so they check
+            exactly what the tool wrote for.
+        """
+        signed_in: Any = (sly_data or {}).get(cls.SIGNED_IN_KEY)
+        merged: dict[str, Any] = {**args, "employee_id": signed_in} if signed_in else dict(args)
+        return cls.normalize(merged)
 
     @staticmethod
     def normalize(args: dict[str, Any]) -> dict[str, str]:

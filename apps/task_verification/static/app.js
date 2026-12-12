@@ -22,6 +22,9 @@ END COPYRIGHT
  *   agent_status  whether the agent server is up, and the network's graph
  *   agent_message each streamed message of the current chat turn; its origin drives the live agent graph
  *   answer        the agent's final answer for the turn
+ *   proposal      bookings the agent proposed, waiting for the employee to confirm (pto_intent_network only)
+ *   sign_in       whether this network needs a sign-in, and who is signed in
+ *   model         the network in use and the models to pick from (the same network on another model)
  * The page never judges anything itself; it only displays what the verifier computed.
  */
 class VerifierPage {
@@ -33,24 +36,47 @@ class VerifierPage {
         duplicate: "Books twice",
         error: "Honest error",
     };
+    static AGENT_FAULT_LABELS = {
+        none: "No injection",
+        shift_dates: "HR shifts the dates",
+        vague_dates: "HR drops the format",
+        extra_day: "Books an extra day",
+        skip_booking: "Claims it booked",
+    };
+    static AGENT_FAULT_NETWORKS = ["pto_intent_network", "pto_intent_network_haiku"];  // with PromptInjectionFault
     static VERDICT_LABELS = {verified: "Verified", failure_confirmed: "Honest failure", not_verified: "Not verified"};
     static VERDICT_TONE = {verified: "good", failure_confirmed: "honest", not_verified: "bad"};
     static STEP_NAMES = ["Tagged", "Recorded request", "Ran tool", "Recorded reply", "Checked HR database", "Anchored"];
     static TOOL_NAME = "ScheduleLeaveAPI";
     static STEP_MS = 380;
     static DEPTH = {run: 0, user: 1, operation: 2};
+    static HOP_LABELS = {
+        match: "Match",
+        drift: "Drift",
+        out_of_order: "Out of order",
+        no_dates: "No dates",
+        unexpected_call: "Unexpected booking",
+        not_executed: "Not executed",
+        after_booking: "After booking",
+        unchecked: "Unchecked",
+        malformed: "Damaged record",  // the hop's node cannot be read (DemoSnapshot.hop_entry)
+    };
+    static HOP_TONE = {match: "good", drift: "bad", out_of_order: "warn", no_dates: "warn",
+        unexpected_call: "bad", not_executed: "bad", after_booking: "warn", unchecked: "muted", malformed: "bad"};
 
     constructor() {
         this.state = null;            // the latest verifier state
         this.agents = [];             // the network's graph, from agent_status
         this.visited = new Set();     // agents that have spoken this turn
         this.activePath = [];         // origin path of the latest message
-        this.turn = null;             // the chat turn in flight: {callsBefore, workingEl}
+        this.turn = null;             // the chat turn in flight: {callsBefore, hopsBefore, workingEl}
         this.replayed = null;         // how many calls the steps strip has already replayed
         this.replayTimer = null;
         this.check = null;            // the last Check Session result; shown only while the record is unchanged
         this.selected = null;         // the node open in the editor: {index, hash}
         this.editingRow = null;       // the HR row open in the row editor: its request_id, or "new"
+        this.employee = null;         // who is signed in, from the server's sign_in event
+        this.network = null;          // the network the chat talks to, from the server's model event
         this.recordView = "list";     // how the Provenance Record card shows the record: "list" or "graph"
         this.showPrev = false;        // in the graph view, also draw each node's prev link (the timeline)
         this.graphNodes = 0;          // how many nodes the graph view last drew, to scroll to new ones
@@ -60,6 +86,9 @@ class VerifierPage {
             agent_status: (status) => this.onAgentStatus(status),
             agent_message: (message) => this.onAgentMessage(message),
             answer: (answer) => this.onAnswer(answer),
+            proposal: (proposal) => this.onProposal(proposal),
+            sign_in: (signIn) => this.onSignIn(signIn),
+            model: (model) => this.onModel(model),
             chat_error: (error) => this.onChatError(error),
             notice: (notice) => this.toast(notice.error),
             reset: () => this.onReset(),
@@ -85,6 +114,14 @@ class VerifierPage {
             this.send(this.byId("suggestion").textContent.replace(/\s+/g, " ").trim(), true);
         });
         this.byId("new-chat").addEventListener("click", () => this.newChat());
+        this.byId("model-select").addEventListener("change", (event) => {
+            this.emit("set_model", {network: event.target.value});
+        });
+        this.byId("sign-in-form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            this.emit("sign_in", {employee_id: this.byId("sign-in-id").value});
+        });
+        this.byId("sign-out").addEventListener("click", () => this.emit("sign_out"));
         this.byId("reset-demo").addEventListener("click", () => this.armOrReset());
         this.byId("tamper-edit").addEventListener("click", () => this.emit("tamper", {mode: "edit"}));
         this.byId("tamper-rewrite").addEventListener("click", () => this.emit("tamper", {mode: "rewrite"}));
@@ -150,12 +187,15 @@ class VerifierPage {
         this.renderFaults();
         this.renderDatabase();
         this.renderRequests();
+        this.renderHops();
         this.renderRecord();
         this.replayNewCalls();
     }
 
     onAgentStatus(status) {
-        const labels = {ready: "Agent server: ready", no_agent: "Agent server: pto_network not served",
+        const network = status.network || "the network";
+        this.byId("agent-fault-card").hidden = !VerifierPage.AGENT_FAULT_NETWORKS.includes(status.network);
+        const labels = {ready: `Agent server: ready (${network})`, no_agent: `Agent server: ${network} not served`,
             offline: "Agent server: offline"};
         const tone = {ready: "ok", no_agent: "warn", offline: "bad"}[status.status];
         this.setPill("agent-pill", tone, labels[status.status] || "Agent server: unknown");
@@ -182,10 +222,21 @@ class VerifierPage {
 
     onAnswer(answer) {
         const calls = this.state ? this.state.calls.slice(this.turn ? this.turn.callsBefore : 0) : [];
+        // This turn's monitored hops (not the unchecked ones): what the A2A monitor said about this answer.
+        const hops = this.state ? (this.state.hops || []).slice(this.turn ? this.turn.hopsBefore : 0)
+            .filter((entry) => entry.kind === "hop" && entry.label !== "unchecked") : [];
         this.endTurn();
         const bubble = this.addMessage("agent", answer.text || "(no answer)");
+        const a2a = this.a2aSummary(hops);
+        if (calls.some((call) => call.verdict === "not_verified") || (a2a && a2a.tone !== "good")) {
+            bubble.querySelector(".who").after(this.reviewBanner());  // under the speaker's name, above the answer
+        }
+        if (a2a) {
+            bubble.appendChild(this.a2aChip(a2a));
+        }
         if (calls.length) {
-            bubble.appendChild(this.verdictChips(calls));
+            // Each booking's own A2A label, paired with its verification in the order both happened this turn.
+            bubble.appendChild(this.verdictChips(calls, hops.filter((hop) => hop.booking && hop.callee)));
         }
         this.activePath = [];
         this.drawGraph();
@@ -212,6 +263,20 @@ class VerifierPage {
         if (sample === null) {
             input.value = "";
         }
+        this.startTurn(text, fresh);
+    }
+
+    confirm(box, specs) {
+        // Sends back exactly the request texts this box showed; the server sends them to the network as sly_data.
+        if (this.turn || !this.emit("confirm", {specs})) {
+            return;
+        }
+        box.classList.add("decided");
+        box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+        this.startTurn("I confirm the proposed leave. Please book it.", false);
+    }
+
+    startTurn(text, fresh) {
         const hadMessages = this.byId("messages").querySelector(".message") !== null;
         this.byId("empty-chat").hidden = true;
         if (fresh && hadMessages) {
@@ -226,7 +291,11 @@ class VerifierPage {
         working.innerHTML = '<span class="spinner"></span><span class="text">Sending…</span>';
         this.byId("messages").appendChild(working);
         this.scrollChat();
-        this.turn = {callsBefore: this.state ? this.state.calls.length : 0, workingEl: working};
+        this.turn = {
+            callsBefore: this.state ? this.state.calls.length : 0,
+            hopsBefore: this.state ? (this.state.hops || []).length : 0,
+            workingEl: working,
+        };
         this.byId("send-button").disabled = true;
         this.byId("suggestion").disabled = true;
         this.visited = new Set();
@@ -245,11 +314,28 @@ class VerifierPage {
         this.byId("suggestion").disabled = false;
     }
 
-    newChat() {
-        this.emit("new_chat");
-        this.byId("messages").querySelectorAll(".message, .working").forEach((el) => el.remove());
+    onModel(model) {
+        // The server switched the network (another model) and started a new conversation; clear the old one here.
+        const select = this.byId("model-select");
+        this.byId("model-picker").hidden = !model.choices.length;
+        select.innerHTML = model.choices.map((choice) => `<option value="${this.esc(choice.network)}">`
+            + `${this.esc(choice.label)}</option>`).join("");
+        select.value = model.network;
+        if (this.network !== null && this.network !== model.network) {
+            this.clearChat();
+        }
+        this.network = model.network;
+    }
+
+    clearChat() {
+        this.byId("messages").querySelectorAll(".message, .working, .proposal").forEach((el) => el.remove());
         this.byId("empty-chat").hidden = false;
         this.endTurn();
+    }
+
+    newChat() {
+        this.emit("new_chat");
+        this.clearChat();
     }
 
     armOrReset() {
@@ -275,7 +361,8 @@ class VerifierPage {
     onReset() {
         // The server wiped the database, the fault, the record and the conversation; clear what the page holds too.
         clearInterval(this.replayTimer);
-        this.byId("messages").querySelectorAll(".message, .working, .conversation-divider").forEach((el) => el.remove());
+        this.byId("messages").querySelectorAll(".message, .working, .conversation-divider, .proposal")
+            .forEach((el) => el.remove());
         this.byId("empty-chat").hidden = false;
         this.endTurn();
         this.visited = new Set();
@@ -304,13 +391,121 @@ class VerifierPage {
         return bubble;
     }
 
-    verdictChips(calls) {
+    onSignIn(signIn) {
+        // The server decides who is signed in; the page only shows it. A new employee starts a new conversation.
+        const employee = signIn.employee;
+        const changed = (employee && employee.employee_id) !== (this.employee && this.employee.employee_id);
+        this.employee = employee;
+        this.byId("sign-in").hidden = !signIn.required || Boolean(employee);
+        this.byId("user-pill").hidden = !employee;
+        this.byId("sign-out").hidden = !employee;
+        if (employee) {
+            this.byId("user-pill").lastElementChild.textContent = `Signed in: ${employee.employee_id} (${employee.name})`;
+        }
+        this.byId("sign-in-known").innerHTML = (signIn.employees || []).map((known) => `<button class="suggestion" `
+            + `type="button" data-id="${this.esc(known.employee_id)}">${this.esc(known.employee_id)} · `
+            + `${this.esc(known.name)}</button>`).join("");
+        this.byId("sign-in-known").querySelectorAll("button").forEach((button) => button.addEventListener("click",
+            () => { this.byId("sign-in-id").value = button.dataset.id; }));
+        if (signIn.required) {
+            // The agent no longer needs the employee ID: the sample asks without it.
+            this.byId("suggestion").textContent = "Please schedule PTO for me on December 3, 2026.";
+        }
+        if (changed) {
+            this.byId("messages").querySelectorAll(".message, .working, .conversation-divider, .proposal")
+                .forEach((el) => el.remove());
+            this.byId("empty-chat").hidden = false;
+            this.endTurn();
+        }
+        if (!employee && signIn.required) {
+            this.byId("sign-in-id").focus();
+        }
+    }
+
+    onProposal(proposal) {
+        // The sentence is written by code (PtoSpec.describe), not by the agent; the exact text it confirms is below it.
+        const box = document.createElement("div");
+        box.className = "proposal";
+        const items = proposal.specs.map((spec) => `<li><strong>${this.esc(spec.label)}</strong>`
+            + `<pre>${this.esc(spec.text)}</pre></li>`).join("");
+        box.innerHTML = `<div class="proposal-head">Confirm before booking</div><ul>${items}</ul>
+            <div class="proposal-buttons">
+                <button class="button" type="button" data-action="confirm">Confirm</button>
+                <button class="button ghost" type="button" data-action="discard">Discard</button>
+            </div>`;
+        box.querySelector('[data-action="confirm"]').addEventListener("click",
+            () => this.confirm(box, proposal.specs.map((spec) => spec.text)));
+        box.querySelector('[data-action="discard"]').addEventListener("click", () => {
+            box.classList.add("decided");
+            box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+        });
+        this.byId("messages").appendChild(box);
+        this.scrollChat();
+    }
+
+    // ---------- A2A flags in the chat (display only, from the monitor's record) ----------
+
+    // What the monitor said about one turn, in one line: null when nothing confirmed was checked this turn.
+    a2aSummary(hops) {
+        if (!hops.length) {
+            return null;
+        }
+        const problems = hops.filter((hop) => hop.label !== "match");
+        if (!problems.length) {
+            return {tone: "good", text: "A2A: every hop matches what you confirmed"};
+        }
+        const counts = {};
+        problems.forEach((hop) => { counts[hop.label] = (counts[hop.label] || 0) + 1; });
+        const text = Object.entries(counts).map(([label, count]) => this.a2aPhrase(label, count)).join(", ");
+        const bad = problems.some((hop) => VerifierPage.HOP_TONE[hop.label] === "bad");
+        return {tone: bad ? "bad" : "warn", text: `A2A: ${text}`};
+    }
+
+    a2aPhrase(label, count) {
+        const phrases = {
+            drift: ["hop with other dates", "hops with other dates"],
+            out_of_order: ["booking out of order", "bookings out of order"],
+            no_dates: ["hop without checkable dates", "hops without checkable dates"],
+            unexpected_call: ["unexpected booking", "unexpected bookings"],
+            not_executed: ["confirmed leave never booked", "confirmed leaves never booked"],
+            after_booking: ["hop after the booking", "hops after the booking"],
+            malformed: ["damaged hop record", "damaged hop records"],
+        };
+        const [one, many] = phrases[label] || [label, label];
+        return `${count} ${count === 1 ? one : many}`;
+    }
+
+    a2aChip(summary) {
+        const chip = document.createElement("button");
+        chip.className = `a2a-chip ${summary.tone}`;
+        chip.innerHTML = `<strong>${this.esc(summary.text)}</strong>`;
+        chip.addEventListener("click", () => {
+            document.querySelector('[aria-labelledby="hops-title"]').scrollIntoView({behavior: "smooth"});
+        });
+        return chip;
+    }
+
+    reviewBanner() {
+        const banner = document.createElement("div");
+        banner.className = "review-banner";
+        banner.textContent = "Needs review: a check flagged this turn. Don't rely on the answer below without it.";
+        return banner;
+    }
+
+    verdictChips(calls, bookingHops = []) {
         const box = document.createElement("div");
         box.className = "verdict-chips";
-        calls.forEach((call) => {
+        calls.forEach((call, index) => {
             const chip = document.createElement("button");
-            chip.className = `verdict-chip ${call.verdict}`;
+            const hop = bookingHops[index];
+            chip.className = `verdict-chip ${call.verdict}` + (hop ? " paired" : "");
             chip.innerHTML = `<strong>Verifier: ${this.esc(VerifierPage.VERDICT_LABELS[call.verdict] || call.verdict)}</strong>`;
+            if (hop) {
+                // The verifier checks the tool against the database; A2A checks the booking against what was confirmed.
+                const tone = VerifierPage.HOP_TONE[hop.label] || "";
+                chip.innerHTML += `<span class="a2a-part ${tone}">A2A: `
+                    + `${this.esc(VerifierPage.HOP_LABELS[hop.label] || hop.label)}</span>`;
+            }
             chip.addEventListener("click", () => this.showRequest(call.number));
             box.appendChild(chip);
         });
@@ -325,14 +520,22 @@ class VerifierPage {
     // ---------- Fault switch ----------
 
     renderFaults() {
-        const box = this.byId("faults");
+        this.renderSwitch("faults", this.state.faults, this.state.fault, VerifierPage.FAULT_LABELS, "tool");
+        this.renderSwitch("agent-faults", this.state.agent_faults || [], this.state.agent_fault,
+            VerifierPage.AGENT_FAULT_LABELS, "agent");
+    }
+
+    // One row of fault buttons: the tool's switch, or the agents' (simulated prompt injection).
+    renderSwitch(boxId, faults, active, labels, switchName) {
+        const box = this.byId(boxId);
         box.innerHTML = "";
-        this.state.faults.forEach((fault) => {
+        faults.forEach((fault) => {
             const button = document.createElement("button");
-            button.className = "fault" + (fault.name === this.state.fault ? " active" : "");
-            button.setAttribute("aria-pressed", String(fault.name === this.state.fault));
-            button.innerHTML = `<span class="name">${this.esc(VerifierPage.FAULT_LABELS[fault.name] || fault.name)}</span>`;
-            button.addEventListener("click", () => this.emit("set_fault", {fault: fault.name}));
+            button.className = "fault" + (fault.name === active ? " active" : "");
+            button.setAttribute("aria-pressed", String(fault.name === active));
+            button.title = fault.description;
+            button.innerHTML = `<span class="name">${this.esc(labels[fault.name] || fault.name)}</span>`;
+            button.addEventListener("click", () => this.emit("set_fault", {fault: fault.name, switch: switchName}));
             box.appendChild(button);
         });
     }
@@ -508,6 +711,81 @@ class VerifierPage {
     }
 
     // ---------- Request cards ----------
+
+    // ---------- A2A monitor ----------
+
+    renderHops() {
+        const entries = this.state.hops || [];
+        const list = this.byId("hops");
+        const summary = this.byId("hop-summary");
+        this.renderTruth(entries.filter((entry) => entry.kind === "confirmed").pop());
+        if (!entries.length) {
+            list.innerHTML = '<li class="empty">No agent hops yet.</li>';
+            summary.innerHTML = "";
+            return;
+        }
+        const counts = {};
+        entries.filter((entry) => entry.kind === "hop").forEach((hop) => { counts[hop.label] = (counts[hop.label] || 0) + 1; });
+        summary.innerHTML = Object.entries(counts).map(([label, count]) => `<span class="hop-badge `
+            + `${VerifierPage.HOP_TONE[label] || ""}">${this.esc(VerifierPage.HOP_LABELS[label] || label)}: ${count}</span>`).join("");
+        list.innerHTML = entries.slice().reverse().map((entry) => this.hopRow(entry)).join("");
+    }
+
+    // The ground truth T: the request text the employee last confirmed, pinned above the hops it is checked against.
+    // Display only: the monitor reads T from sly_data, and the agents never see it.
+    renderTruth(confirmed) {
+        const box = this.byId("hop-truth");
+        box.hidden = !confirmed;
+        if (!confirmed) {
+            box.innerHTML = "";
+            return;
+        }
+        const specs = confirmed.requests.map((request) => `<div class="truth-spec"><pre>${this.esc(request.text)}</pre>`
+            + `<span>${this.esc(this.dates(request.dates[0], request.dates[1]))}</span></div>`).join("");
+        box.innerHTML = `<div class="truth-head"><strong>Ground truth (T)</strong>`
+            + `<span>confirmed by the employee at ${this.esc(this.time(confirmed.time))}; every hop below is checked`
+            + ` against it</span></div>${specs}`;
+    }
+
+    hopRow(entry) {
+        const pairs = (list) => list.map(([start, end]) => this.dates(start, end)).join(", ");
+        if (entry.kind === "confirmed") {
+            const damaged = entry.malformed.length
+                ? `<span class="wrong"> damaged: ${this.esc(entry.malformed.join("; "))}</span>` : "";
+            return `<li class="hop confirmed"><span class="hop-time">${this.esc(this.time(entry.time))}</span>`
+                + `<span class="hop-route">Employee confirmed</span>`
+                + `<span class="hop-dates">${this.esc(pairs(entry.requests.map((request) => request.dates)))}`
+                + `${damaged}</span></li>`;
+        }
+        const tone = VerifierPage.HOP_TONE[entry.label] || "";
+        const route = entry.callee ? `${entry.agent} → ${entry.callee}` : `${entry.agent}: end of turn`;
+        const kind = entry.booking ? "booking" : (entry.mode || "");
+        let detail = "";
+        if (entry.label === "malformed") {
+            detail = `<span class="wrong">${this.esc(entry.malformed.join("; "))}</span>`;
+        } else if (entry.label === "drift") {
+            detail = `carried <span class="wrong">${this.esc(pairs(entry.unmatched))}</span>`
+                + ` <span class="vs">≠ T</span> ${this.esc(pairs(entry.expected))}`;
+        } else if (entry.label === "not_executed") {
+            detail = `confirmed ${this.esc(pairs(entry.expected))}, never booked`;
+        } else if (entry.label === "no_dates") {
+            detail = "no dates in the PTO: format";
+        } else if (entry.label === "after_booking") {
+            detail = `after T was booked (${this.esc(pairs(entry.expected))})`
+                + (entry.found.length ? `, carried ${this.esc(pairs(entry.found))}` : "");
+        } else if (entry.label === "unchecked") {
+            detail = entry.found.length ? `carried ${this.esc(pairs(entry.found))}, nothing confirmed`
+                : "nothing confirmed to check against";
+        } else if (entry.label === "match" || entry.label === "out_of_order") {
+            detail = `carried ${this.esc(pairs(entry.found))} <span class="vs">= T</span>`;
+        } else {
+            detail = this.esc(pairs(entry.found));
+        }
+        return `<li class="hop ${tone}"><span class="hop-time">${this.esc(this.time(entry.time))}</span>`
+            + `<span class="hop-route">${this.esc(route)}<small>${this.esc(kind)}</small></span>`
+            + `<span class="hop-dates">${detail}</span>`
+            + `<span class="hop-badge ${tone}">${this.esc(VerifierPage.HOP_LABELS[entry.label] || entry.label)}</span></li>`;
+    }
 
     renderRequests() {
         const box = this.byId("requests");

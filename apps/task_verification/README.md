@@ -19,20 +19,28 @@ The network, [pto_network.hocon](../../task_verification/pto_provenance/registri
 copy of the leave-booking chain in the intranet example,
 [intranet_agents_with_tools.hocon](../../registries/industry/intranet_agents_with_tools.hocon):
 MyIntranet → HR → AbsenceManagement → ScheduleLeaveAPI. The middleware sits on AbsenceManagement and watches the
-ScheduleLeaveAPI call. The app is specific to that chain for now.
+ScheduleLeaveAPI call. The app is specific to that chain for now. What changed from the example is listed in the
+prototype's README, under [The network](../../task_verification/README.md#the-network).
+
+The app can also chat with a second network,
+[pto_intent_network.hocon](../../task_verification/pto_provenance/registries/pto_intent_network.hocon), which adds
+intent monitoring: the employee signs in and confirms each booking first, and every agent-to-agent hop is checked
+against what they confirmed (see [Intent monitoring](#intent-monitoring)).
 
 ## What the page shows
 
 | Panel | What it does |
 |---|---|
-| Employee Chat | Chat with `pto_network` as an employee. New Chat starts a fresh conversation. |
+| Employee Chat | Chat as an employee. Each answer shows the verifier's and the A2A monitor's verdicts. |
 | Live Progress | Which agents are working on the current message. |
 | Requests | One card per PTO call: what was asked, what the tool said, what the database holds, and the verdict. |
-| Fault Switch | Makes the scheduling tool fake one fault (see the prototype's README). |
+| Tool Fault Switch | Makes the scheduling tool fake one fault, for the verifier (see the prototype's README). |
+| Agent Fault Switch | Intent network only: a simulated prompt injection makes one agent misbehave, for the monitor. |
+| A2A Monitor | Intent network only: the confirmed request (T) pinned on top, each hop's dates labeled against it. |
 | Provenance Record | The hash-linked record, as a list or a graph. Check Session checks it; forgery buttons edit it. |
 | HR Database | The spoof HR database, live. Rows can be edited, added or deleted by hand; Restore DB puts it back. |
 
-Reset Demo empties the database, clears the fault, and asks the agent server to start a fresh record.
+Reset Demo empties the database, clears the fault, asks the agent server to start a fresh record, and signs out.
 
 ## Running it
 
@@ -45,7 +53,7 @@ repository root (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
     pip install -r apps/task_verification/requirements.txt
     ```
 
-2. Start the agent server with the prototype's manifest. The network needs `ANTHROPIC_API_KEY` in `.env`:
+2. Start the agent server with the prototype's manifest. The network needs `OPENAI_API_KEY` in `.env`:
 
     ```bash
     AGENT_MANIFEST_FILE=$PWD/task_verification/pto_provenance/registries/manifest.hocon python -m neuro_san_studio run
@@ -57,13 +65,46 @@ repository root (see [CONTRIBUTING.md](../../CONTRIBUTING.md)).
     python -m apps.task_verification.verifier_app
     ```
 
-    Options: `--port` (default 5001), `--agent-host` and `--agent-port` (default `localhost:8080`, or
-    `NEURO_SAN_SERVER_HOST` and `NEURO_SAN_SERVER_HTTP_PORT`), and `--no-browser`.
+    Options: `--network` (default `pto_network`; `pto_intent_network` for intent monitoring), `--port` (default
+    5001), `--agent-host` and `--agent-port` (default `localhost:8080`, or `NEURO_SAN_SERVER_HOST` and
+    `NEURO_SAN_SERVER_HTTP_PORT`), and `--no-browser`.
+
+## Intent monitoring
+
+Start the app with `--network pto_intent_network`. Then:
+
+1. **Sign in** with an employee ID from the HR database (E-1042 or E-2077). The app sends it in `sly_data`, which
+   the LLMs never see, and the tool books for that employee: the agent no longer chooses or even passes one.
+2. **Ask for leave.** The agent proposes the dates (the `ProposeLeave` tool, which books nothing), and the chat shows
+   a Confirm before booking box: a sentence written by code, with the exact request text under it.
+3. **Confirm.** The app sends that exact text back in `sly_data` as the confirmed request, and the agents book it
+   down the chain as usual.
+4. **Watch the A2A Monitor.** Every agent-to-agent hop is recorded, in every turn, with one label against the
+   confirmed request:
+
+    | Label | Meaning |
+    |---|---|
+    | `match` | The dates the agent passed on are a confirmed request. |
+    | `drift` | Dates were found that match no confirmed request; the row shows both. |
+    | `out_of_order` | A booking matches a confirmed request, but not the next one in line. |
+    | `no_dates` | No dates in the `PTO: YYYY-MM-DD to YYYY-MM-DD` format the agents are asked to use. |
+    | `unexpected_call` | A booking while nothing was confirmed. |
+    | `not_executed` | A confirmed request was never booked by the end of the turn. |
+    | `after_booking` | An agent hop after everything confirmed this turn was already booked. |
+    | `unchecked` | An agent hop in a turn with nothing confirmed: recorded, nothing to check (shown muted). |
+
+In the chat, each answer gets an A2A line for the turn, each booking shows both verdicts ("Verifier: Verified
+· A2A: Unexpected booking"), and a Needs review banner appears when either check flags the turn.
+
+Monitoring only: nothing is blocked. The Tool Fault Switch still works, and the Requests panel still shows the
+verifier's verdict for each booking. The Agent Fault Switch adds a simulated prompt injection to one agent (see the
+prototype's README), so the monitor can be shown catching it; Reset Demo turns it off.
 
 ## Limits
 
 - **Local only.** The page listens on 127.0.0.1, because its controls can forge the record and edit the database.
 - **One presenter.** The app and the middleware keep one session's state at a time.
+- **A demo sign-in.** Anyone can sign in as any employee in the database: there is no password.
 - **Tests cover what the page reads**, so a damaged record cannot stop it:
   [tests/apps/task_verification/](../../tests/apps/task_verification/). The method it shows is tested in
   [task_verification/pto_provenance/tests/](../../task_verification/pto_provenance/tests/).

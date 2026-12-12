@@ -1,0 +1,157 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+from logging import Logger
+from logging import getLogger
+from typing import Any
+from typing import Awaitable
+from typing import Callable
+from typing import override
+
+from langchain.agents.middleware.types import AgentMiddleware
+from langchain.agents.middleware.types import ModelRequest
+from langchain.agents.middleware.types import ModelResponse
+from langchain_core.messages import SystemMessage
+from langchain_core.messages import ToolMessage
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
+from task_verification.pto_provenance.anchor_log import AnchorLog
+from task_verification.pto_provenance.hop_dates import HopDates
+from task_verification.pto_provenance.intent_queue import IntentQueue
+from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
+from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
+
+
+class IntentMonitorMiddleware(AgentMiddleware):
+    """
+    Watches what one agent passes on, records every hop, and labels it against the requests the employee confirmed.
+
+    Portable: put one on each agent of a chain, configured in the network's HOCON. It needs sly_data, which
+    neuro-san passes in when the config asks for it ("args": {"sly_data": true}); see neuro-san's
+    middleware_factory.py. Monitoring only: every call goes through unchanged.
+
+      awrap_model_call  while a confirmed request is waiting (IntentQueue), adds HopDates.FORMAT_LINE to the agent's
+                        instructions for that model call: the format to write dates in, never the dates. Otherwise
+                        the model call is untouched, so ordinary turns behave as they would without the monitor.
+      awrap_tool_call   for every outgoing call, finds the dates (HopDates), labels it (IntentQueue), and records a
+                        hop_check node in the session's provenance graph before the call runs. A call to one of
+                        `tools` is a booking and takes its request off the queue; a call to an agent takes nothing.
+                        With nothing waiting, an agent hop is after_booking or unchecked: still recorded, so the
+                        record has no gaps, and a booking is unexpected_call.
+    On the Front Man only (front_man true):
+      abefore_agent     records which requests were confirmed for this turn (an intent_confirmed node).
+      aafter_agent      records a not_executed hop for each request still waiting, then ends the turn.
+    The graph is the one ProvenanceMiddleware uses, saved to the same live record, so the demo shows both.
+    """
+
+    BRANCH: str = "A2A"  # the graph branch for hop checks, beside the employees' booking branches
+
+    def __init__(
+        self,
+        sly_data: dict[str, Any] | None = None,
+        agent: str = "",
+        tools: list[str] | None = None,
+        front_man: bool = False,
+    ) -> None:
+        """
+        :param sly_data: The network's shared sly_data (from neuro-san).
+        :param agent: The name of the agent this middleware is on, for the record.
+        :param tools: Names of the booking tools: calls to them take their request off the queue.
+        :param front_man: Whether this agent is the Front Man, which opens and closes each turn's record.
+        """
+        self.logger: Logger = getLogger(__name__)
+        self.sly_data: dict[str, Any] = sly_data if sly_data is not None else {}
+        self.agent: str = agent
+        # Not "self.tools": langchain's AgentMiddleware uses that name for extra tools a middleware adds to the agent.
+        self.booking_tools: set[str] = set(tools or [])
+        self.front_man: bool = front_man
+
+    @override
+    async def abefore_agent(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        """Called by langchain when this agent starts a run. Front Man only: record this turn's confirmed requests."""
+        queue: IntentQueue = IntentQueue(self.sly_data)
+        if self.front_man and queue.active():
+            requests: list[dict[str, Any]] = [{"text": text, "dates": list(dates)} for text, dates in queue.pending()]
+            self.record("intent_confirmed", {"agent": self.agent, "requests": requests})
+        return None
+
+    @override
+    async def awrap_model_call(
+        self,
+        request: ModelRequest,
+        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    ) -> Any:
+        """Called by langchain before each model call: add the date format while a confirmed request is waiting."""
+        if not IntentQueue(self.sly_data).active():
+            return await handler(request)
+        current: SystemMessage | None = request.system_message
+        instructions: str = str(current.content) if current is not None else ""
+        return await handler(
+            request.override(system_message=SystemMessage(f"{instructions}\n\n{HopDates.FORMAT_LINE}"))
+        )
+
+    @override
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
+        """
+        Called by langchain for every call this agent makes, to a down-chain agent or to a tool.
+
+        :return: The call's result, unchanged.
+        """
+        name: str = request.tool_call.get("name", "")
+        args: dict[str, Any] = request.tool_call.get("args", {})
+        queue: IntentQueue = IntentQueue(self.sly_data)
+        is_booking: bool = name in self.booking_tools
+        found: list[tuple[str, str]] = HopDates.extract(args)
+        check: dict[str, Any] = queue.label_call(found) if is_booking else queue.label_hop(found)
+        hop: dict[str, Any] = {
+            "agent": self.agent,
+            "callee": name,
+            "booking": is_booking,
+            "mode": args.get("mode"),  # AAOSA's Determine / Fulfill / Follow up, for agent calls
+            "comparator": HopDates.COMPARATOR,
+            **check,
+            "args": args,  # the evidence: exactly what the agent passed on
+        }
+        self.record("hop_check", hop)
+        self.logger.info("Hop %s -> %s: %s (found %s)", self.agent, name, check.get("label"), check.get("found"))
+        return await handler(request)
+
+    @override
+    async def aafter_agent(self, state: Any, runtime: Any) -> dict[str, Any] | None:
+        """
+        Called by langchain when this agent ends its run. Front Man only: record what was confirmed but not booked,
+        then end the turn (IntentQueue.end_turn), so the next turn's hops are not labeled after_booking.
+        """
+        if not self.front_man:
+            return None
+        queue: IntentQueue = IntentQueue(self.sly_data)
+        for leftover in queue.leftovers():
+            hop: dict[str, Any] = {"agent": self.agent, "callee": "", "booking": False, "mode": None, **leftover}
+            self.record("hop_check", {**hop, "comparator": HopDates.COMPARATOR, "args": {}})
+        queue.end_turn()
+        return None
+
+    def record(self, kind: str, data: dict[str, Any]) -> None:
+        """Add a node to the session's graph, anchor it, and save the live record for the demo."""
+        graph: ProvenanceGraph = ProvenanceMiddleware.session_graph()
+        graph.extend(self.BRANCH, self.agent, kind, data)
+        AnchorLog.record(graph.run_id, graph.head())
+        ProvenanceMiddleware.LIVE_RECORD.parent.mkdir(exist_ok=True)
+        graph.save(ProvenanceMiddleware.LIVE_RECORD)
