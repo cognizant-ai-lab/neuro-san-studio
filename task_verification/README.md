@@ -56,7 +56,7 @@ changes:
 
 | Verdict | Meaning |
 |---|---|
-| `verified` | The tool reported success, and exactly one row with this key matches the request, and it double-books nothing. |
+| `verified` | The tool reported success; exactly one row with this key matches the request and double-books nothing. |
 | `failure_confirmed` | The tool reported an error, and nothing was written: an honest failure. |
 | `not_verified` | Anything else. The verdict lists each problem (no row, extra rows, a wrong field, a double booking). |
 
@@ -147,6 +147,11 @@ Things to know:
 - If `ANTHROPIC_API_KEY` is set in your shell, it overrides the one in `.env`.
 - If `PTO_FAULT` is set in your shell or `.env`, it overrides the verifier's fault keys.
 - The server keeps one graph in memory from its first PTO call. Restart the server when you restart the verifier.
+
+### Demo: web app
+
+A browser version of the demo, with the chat, the record and the HR database on one page, is in
+[apps/task_verification/](../apps/task_verification/README.md).
 
 ## Limits
 

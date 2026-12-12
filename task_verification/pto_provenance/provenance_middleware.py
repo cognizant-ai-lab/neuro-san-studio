@@ -36,6 +36,7 @@ from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.idempotency_context import IdempotencyContext
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 from task_verification.pto_provenance.pto_verifier import PtoVerifier
+from task_verification.pto_provenance.session_switch import SessionSwitch
 
 
 class ProvenanceMiddleware(AgentMiddleware):
@@ -57,6 +58,11 @@ class ProvenanceMiddleware(AgentMiddleware):
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
+    # The graph this middleware last used, and the session id (SessionSwitch's file) it was used under.
+    # Class-wide, like the graph itself (ProvenanceGraph._active).
+    _in_use: ClassVar[tuple[ProvenanceGraph, str | None] | None] = None
+    # Guards _in_use, so two calls at once cannot both start a fresh graph (see session_graph).
+    _session_lock: ClassVar[threading.Lock] = threading.Lock()
     # One lock for the whole process, like the graph it writes out (ProvenanceGraph.active() is shared by every call).
     # A threading lock, not an asyncio one: neuro-san runs sessions on several event loops, each on its own thread,
     # and an asyncio.Lock works within one loop only.
@@ -87,9 +93,7 @@ class ProvenanceMiddleware(AgentMiddleware):
             return await handler(request)
 
         # 2. Work out where this call goes in the graph, and give it a key the agent never sees.
-        # This session's graph. A runner starts one per session; in the studio UI nothing does, so the first
-        # watched call starts it (one graph per server start).
-        graph: ProvenanceGraph = ProvenanceGraph.active_or_start()
+        graph: ProvenanceGraph = self.session_graph()
         args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
         user: str = SchedulePto.normalize(args).get("employee_id", "")  # the branch, cleaned like the tool cleans it
         key: str = str(uuid.uuid4())  # random, made here, so the agent cannot choose or reuse one
@@ -130,6 +134,28 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
         return result
+
+    @classmethod
+    def session_graph(cls) -> ProvenanceGraph:
+        """
+        :return: This session's graph. A runner starts one per session; in the studio UI nothing does, so the first
+            watched call starts it. A demo can ask for a fresh one by changing the session file (SessionSwitch).
+
+        A fresh graph starts only when the graph is the one this middleware used before and the session id has
+        changed since. A graph someone else started (a runner calls ProvenanceGraph.reset()) is adopted as it is, so a
+        session file left over from a demo cannot throw it away.
+        Thread safety: the check and the reset are one step under _session_lock, so calls arriving together (the
+        first after the server starts, or the first after a new session) all get the same graph.
+        """
+        with cls._session_lock:
+            session: str | None = SessionSwitch.current()
+            # Starts a graph on the first watched call after the server starts (no runner called reset()).
+            graph: ProvenanceGraph = ProvenanceGraph.active_or_start()
+            used_graph, used_session = cls._in_use or (None, None)
+            if graph is used_graph and session != used_session:
+                graph = ProvenanceGraph.reset()
+            cls._in_use = (graph, session)
+            return graph
 
     @staticmethod
     async def check_database(args: dict[str, Any], reply: str, key: str) -> dict[str, Any]:
