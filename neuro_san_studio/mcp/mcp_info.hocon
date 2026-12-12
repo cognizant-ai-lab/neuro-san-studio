@@ -145,7 +145,7 @@
     # },
 
     # SearchApi MCP — Google (web, News, Scholar, Images, Maps, Shopping, Flights, Hotels, Jobs, Trends), Bing,
-    # DuckDuckGo, YouTube, Amazon and 100+ other engines as structured JSON, through SearchApi's hosted MCP server.
+    # DuckDuckGo, YouTube, Amazon and other engines, through SearchApi's hosted MCP server.
     # Like Serper and Serply, SearchApi does not run a search engine of its own: it returns each engine's real
     # results, so Google's own query syntax works as written.
     # Sign up at https://www.searchapi.io (100 free searches, no credit card required), then create an MCP

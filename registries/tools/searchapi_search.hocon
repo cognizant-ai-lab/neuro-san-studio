@@ -23,7 +23,7 @@
 {
     # Optional metadata describing this agent network
     "metadata": {
-        "description": "Agent network with a single agent that can search Google, Bing, YouTube, Amazon and 100+ other engines through the SearchApi MCP server.",
+        "description": "Agent network with a single agent that can search Google, Bing, YouTube, Amazon and other engines through the SearchApi MCP server.",
         "tags": ["tool", "searchapi_search"]
         "sample_queries": [
             "Search the web for the latest news on AI agents.",

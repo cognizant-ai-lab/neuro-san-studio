@@ -9,7 +9,7 @@ Neuro SAN offers search capability via the following search engines:
 5. [Google Custom Search Engine](#google-custom-search-engine) — Search using Google Custom Search Engine
 6. [Google Serper](#google-serper) — Search using Google Serper API with advanced filtering
 7. [OpenAI Search](#openai-search) — Web search via OpenAI's search tool
-8. [SearchApi Search](#searchapi-search) — Google, Bing, YouTube, Amazon and 100+ other engines via the SearchApi MCP server
+8. [SearchApi Search](#searchapi-search) — Google, Bing, YouTube, Amazon and other engines via the SearchApi MCP server
 9. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
 10. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
 11. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
@@ -209,9 +209,9 @@ _Example Usage in Neuro San Studio:_
 
 SearchApi (searchapi.io) is a third-party search API service. Like Serper and Serply, it does not run a search
 engine of its own: it returns the real results of Google (web, News, Scholar, Images, Maps, Shopping, Flights,
-Hotels, Jobs, Trends), Bing, DuckDuckGo, YouTube, Amazon and 100+ other engines as structured JSON. It integrates
-with Neuro SAN via the Model Context Protocol (MCP), through a single hosted MCP server at
-`https://www.searchapi.io/mcp`.
+Hotels, Jobs, Trends), Bing, DuckDuckGo, YouTube, Amazon and other engines, already parsed. It integrates with
+Neuro SAN via the Model Context Protocol (MCP), through a single hosted MCP server at
+`https://www.searchapi.io/mcp`, whose tools answer in Markdown by default.
 
 Which tools the server exposes is decided on the SearchApi side rather than in `mcp_info.hocon`: an MCP
 integration is created in the account and given a name and a set of tools, all of them or only the engines you
@@ -398,7 +398,7 @@ _Example Usage in Neuro San Studio:_
 | Google | Lets you build a search engine tailored to specific websites or topics | Yes | Google’s index (simpler ranking, limited personalization) | Yes |
 | Serper | Third-party Google Search API service that scrapes Google Search results in JSON format | No | Real Google Search results via scraping | Yes |
 | OpenAI | Built-in web search system used by ChatGP | No | Uses Bing API + other sources | No |
-| SearchApi | Third-party search API service that returns Google, Bing, YouTube, Amazon and 100+ other engines' results via MCP | No | Real search results from each engine via scraping | Yes |
+| SearchApi | Third-party search API service that returns results from Google, Bing, YouTube, Amazon and other engines via MCP | No | Real search results from each engine via scraping | Yes |
 | Serply | Third-party Google Search API service that returns Google web, News and Scholar results via MCP | No | Real Google Search results via scraping | Yes |
 | Tavily | Search API designed specifically for LLMs, AI agents, and automation | No | Mix of search providers + own crawlers + extraction pipeline | Yes |
 | You.com | Developer-focused search platform with web search, content extraction, and AI research via MCP | No | Own search index + multiple web sources + AI synthesis | Yes |
