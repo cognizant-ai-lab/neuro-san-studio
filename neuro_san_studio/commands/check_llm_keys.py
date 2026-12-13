@@ -120,9 +120,9 @@ class EnvValidator:
             f"Anthropic keys should start with 'sk-ant-' and be at least {KeyLength.MINIMUM.value} characters",
         ),
         "GOOGLE_API_KEY": lambda v: (
-            re.fullmatch(rf"[A-Za-z0-9_-]{{{KeyLength.MINIMUM.value},}}", v) is not None,
+            re.fullmatch(rf"(?:AQ\.)?[A-Za-z0-9_-]{{{KeyLength.MINIMUM.value},}}", v) is not None,
             f"Google API keys should contain at least {KeyLength.MINIMUM.value} "
-            "ASCII letters, digits, hyphens, or underscores",
+            "ASCII letters, digits, hyphens, or underscores, optionally after an 'AQ.' prefix",
         ),
         "AWS_ACCESS_KEY_ID": lambda v: (
             (v.startswith(("AKIA", "ASIA")) and len(v) == KeyLength.AWS_ACCESS_KEY_ID.value),
