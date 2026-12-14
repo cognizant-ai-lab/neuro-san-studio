@@ -64,7 +64,7 @@
     "tools/google_workspace.hocon": false,              # Reason #7
     "tools/you_search.hocon": false,                    # Reason #7
 
-    # Experimental and research
+    # Agent Network Designer needs
     "agent_network_designer.hocon": true,               # Reason #1. Needs AGENT_NETWORK_DESIGNER_USE_RESERVATIONS=true
     "agent_network_editor.hocon": {                     # Reason #1. Needs AGENT_NETWORK_DESIGNER_USE_RESERVATIONS=true
         "serve": true,
@@ -75,6 +75,10 @@
         "public": false
     },
     "agent_network_instructions_editor.hocon": {        # Reason #1. Needs AGENT_NETWORK_DESIGNER_USE_RESERVATIONS=true
+        "serve": true,
+        "public": false
+    },
+    "tools/internet_info_gatherer.hocon": {
         "serve": true,
         "public": false
     },
