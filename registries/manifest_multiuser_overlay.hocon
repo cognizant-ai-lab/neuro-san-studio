@@ -85,4 +85,7 @@
 
     # Self-improving agents
     "agent_network_consultant.hocon": false,            # Reason #1
+
+    # Temporary agents demo
+    "experimental/copy_cat.hocon": false                # Reason #6
 }
