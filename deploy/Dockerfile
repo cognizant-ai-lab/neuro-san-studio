@@ -125,16 +125,32 @@ COPY ./config ${APP_SOURCE}/config
 # llm_config.hocon using a Docker volume, e.g.:
 # docker run -v /path/to/your/llm_config.hocon:${APP_SOURCE}/config/llm_config.hocon ...
 
-# Replace LangChain's ShellToolMiddleware with a stub that refuses to be constructed, so no agent network
-# can give an agent shell access to the container. See deploy/disabled_shell_tool.py for why the module is
-# replaced rather than deleted. The build fails if LangChain ever moves the module, rather than silently
-# leaving it in place, and the final import checks that the rest of the middleware package still loads.
-COPY ./deploy/disabled_shell_tool.py /tmp/disabled_shell_tool.py
-RUN SHELL_TOOL="$(python -c 'import pathlib, langchain; print(pathlib.Path(langchain.__file__).parent / "agents" / "middleware" / "shell_tool.py")')" \
-    && test -f "${SHELL_TOOL}" \
-    && mv /tmp/disabled_shell_tool.py "${SHELL_TOOL}" \
-    && rm --force "$(dirname "${SHELL_TOOL}")"/__pycache__/shell_tool.*.pyc \
-    && python -c "from langchain.agents.middleware import PIIMiddleware"
+# Disable the LangChain middleware that gives an agent shell or file access to the container, since the
+# agent network chooses its root_path:
+# - ShellToolMiddleware (and its subclass ClaudeBashToolMiddleware) runs shell commands.
+#   Its module is replaced by deploy/disabled_shell_tool.py.
+# - FilesystemFileSearchMiddleware globs and greps files. Its module is replaced by deploy/disabled_file_search.py.
+# - FilesystemClaudeTextEditorMiddleware and FilesystemClaudeMemoryMiddleware create, edit, delete and rename
+#   files. Their module also holds middleware that is still used, so deploy/disabled_anthropic_filesystem_tools.py
+#   is appended to it instead.
+# See those files for why the modules are stubbed rather than deleted. The build fails if LangChain ever moves a
+# module, rather than silently leaving it in place, and deploy/check_disabled_middleware.py fails it if any of
+# these classes can still be constructed or the rest of the middleware packages no longer load.
+COPY ./deploy/disabled_*.py ./deploy/check_disabled_middleware.py /tmp/disabled_middleware/
+RUN LANGCHAIN_MIDDLEWARE="$(python -c 'import pathlib, langchain; print(pathlib.Path(langchain.__file__).parent / "agents" / "middleware")')" \
+    && ANTHROPIC_MIDDLEWARE="$(python -c 'import pathlib, langchain_anthropic; print(pathlib.Path(langchain_anthropic.__file__).parent / "middleware")')" \
+    && test -f "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
+    && test -f "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
+    && test -f "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && mv /tmp/disabled_middleware/disabled_shell_tool.py "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
+    && mv /tmp/disabled_middleware/disabled_file_search.py "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
+    && printf '\n' >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && cat /tmp/disabled_middleware/disabled_anthropic_filesystem_tools.py >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && rm --force "${LANGCHAIN_MIDDLEWARE}"/__pycache__/shell_tool.*.pyc \
+        "${LANGCHAIN_MIDDLEWARE}"/__pycache__/file_search.*.pyc \
+        "${ANTHROPIC_MIDDLEWARE}"/__pycache__/anthropic_tools.*.pyc \
+    && python /tmp/disabled_middleware/check_disabled_middleware.py \
+    && rm --recursive --force /tmp/disabled_middleware
 
 # Set up the entry point for when the container is run
 USER ${USERNAME}
