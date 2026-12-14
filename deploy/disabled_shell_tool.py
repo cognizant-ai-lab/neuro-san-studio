@@ -13,17 +13,6 @@
 # limitations under the License.
 #
 # END COPYRIGHT
-"""
-Replacement for langchain.agents.middleware.shell_tool inside the Docker images.
-
-The Dockerfiles copy this file over the installed shell_tool.py so that no agent network can give an
-agent shell access to the container via ShellToolMiddleware (or its subclass
-langchain_anthropic.middleware.ClaudeBashToolMiddleware).
-
-The module cannot simply be deleted: langchain/agents/middleware/__init__.py imports the names below,
-and that package is also where middleware we do use (e.g. PIIMiddleware) lives. So the names stay
-importable, but ShellToolMiddleware refuses to be constructed.
-"""
 
 from typing import Any
 
@@ -39,7 +28,17 @@ from langchain.agents.middleware.types import AgentMiddleware
 
 
 class ShellToolMiddleware(AgentMiddleware):
-    """Stand-in for the LangChain shell middleware that refuses to be instantiated."""
+    """
+    Stand-in for the LangChain shell middleware that refuses to be instantiated.
+
+    This file replaces langchain.agents.middleware.shell_tool inside the Docker images. The Dockerfiles copy
+    it over the installed shell_tool.py so that no agent network can give an agent shell access to the
+    container via ShellToolMiddleware (or its subclass langchain_anthropic.middleware.ClaudeBashToolMiddleware).
+
+    The module cannot simply be deleted: langchain/agents/middleware/__init__.py imports the names re-exported
+    above, and that package is also where middleware we do use (e.g. PIIMiddleware) lives. So those names stay
+    importable, but this class refuses to be constructed.
+    """
 
     def __init__(self, *_args: Any, **_kwargs: Any) -> None:
         """
