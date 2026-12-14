@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+# The syntax directive above must stay on line 1; it enables COPY --exclude.
 # Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -105,9 +107,10 @@ COPY --from=builder /install /usr/local
 #       The Agent Network Designer relies on:
 #       - its own toolbox in ./neuro_san_studio/toolbox
 #       - its own code, including the validation of designed networks, in ./neuro_san_studio
-COPY ./neuro_san_studio ${APP_SOURCE}/neuro_san_studio
+# The file_management coded tools are excluded to prevent agent-based attacks on the container's filesystem
+COPY --exclude=coded_tools/file_management ./neuro_san_studio ${APP_SOURCE}/neuro_san_studio
 COPY ./registries ${APP_SOURCE}/registries
-COPY ./coded_tool[s] ${APP_SOURCE}/coded_tools
+COPY --exclude=file_management ./coded_tool[s] ${APP_SOURCE}/coded_tools
 COPY ./middleware ${APP_SOURCE}/middleware
 # The skills directory holds local skill packages (each containing a SKILL.md
 # and any supporting resources) that are loaded at runtime by the
@@ -122,8 +125,36 @@ COPY ./config ${APP_SOURCE}/config
 # llm_config.hocon using a Docker volume, e.g.:
 # docker run -v /path/to/your/llm_config.hocon:${APP_SOURCE}/config/llm_config.hocon ...
 
-# Specifically remove the file_management coded tools to prevent agent-based attacks
-RUN rm -rf ${APP_SOURCE}/coded_tools/file_management
+# Disable the LangChain middleware that gives an agent shell or file access to the container, since the
+# agent network chooses its root_path:
+# - ShellToolMiddleware (and its subclass ClaudeBashToolMiddleware) runs shell commands.
+#   Its module is replaced by deploy/disabled_shell_tool.py.
+# - FilesystemFileSearchMiddleware globs and greps files. Its module is replaced by deploy/disabled_file_search.py.
+# - FilesystemClaudeTextEditorMiddleware and FilesystemClaudeMemoryMiddleware create, edit, delete and rename
+#   files. Their module also holds middleware that is still used, so deploy/disabled_anthropic_filesystem_tools.py
+#   is appended to it instead.
+# See those files for why the modules are stubbed rather than deleted. The build fails if LangChain ever moves a
+# module, rather than silently leaving it in place, and deploy/check_disabled_middleware.py fails it if any of
+# these classes can still be constructed or the rest of the middleware packages no longer load.
+#
+# It's worth noting that all this rigamarole is needed because we are creating a server that uses an open
+# Agent Network Designer as an input for new networks.  If your server is not using ANDe, and is secure
+# to your own satisfaction, you won't need all this.
+COPY ./deploy/disabled_*.py ./deploy/check_disabled_middleware.py /tmp/disabled_middleware/
+RUN LANGCHAIN_MIDDLEWARE="$(python -c 'import pathlib, langchain; print(pathlib.Path(langchain.__file__).parent / "agents" / "middleware")')" \
+    && ANTHROPIC_MIDDLEWARE="$(python -c 'import pathlib, langchain_anthropic; print(pathlib.Path(langchain_anthropic.__file__).parent / "middleware")')" \
+    && test -f "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
+    && test -f "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
+    && test -f "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && mv /tmp/disabled_middleware/disabled_shell_tool.py "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
+    && mv /tmp/disabled_middleware/disabled_file_search.py "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
+    && printf '\n' >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && cat /tmp/disabled_middleware/disabled_anthropic_filesystem_tools.py >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
+    && rm --force "${LANGCHAIN_MIDDLEWARE}"/__pycache__/shell_tool.*.pyc \
+        "${LANGCHAIN_MIDDLEWARE}"/__pycache__/file_search.*.pyc \
+        "${ANTHROPIC_MIDDLEWARE}"/__pycache__/anthropic_tools.*.pyc \
+    && python /tmp/disabled_middleware/check_disabled_middleware.py \
+    && rm --recursive --force /tmp/disabled_middleware
 
 # Set up the entry point for when the container is run
 USER ${USERNAME}
