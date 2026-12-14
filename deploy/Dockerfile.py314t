@@ -272,6 +272,10 @@ COPY ./config ${APP_SOURCE}/config
 # See those files for why the modules are stubbed rather than deleted. The build fails if LangChain ever moves a
 # module, rather than silently leaving it in place, and deploy/check_disabled_middleware.py fails it if any of
 # these classes can still be constructed or the rest of the middleware packages no longer load.
+#
+# It's worth noting that all this rigamarole is needed because we are creating a server that uses an open
+# Agent Network Designer as an input for new networks.  If your server is not using ANDe, and is secure
+# to your own satisfaction, you won't need all this.
 COPY ./deploy/disabled_*.py ./deploy/check_disabled_middleware.py /tmp/disabled_middleware/
 RUN LANGCHAIN_MIDDLEWARE="$(python -c 'import pathlib, langchain; print(pathlib.Path(langchain.__file__).parent / "agents" / "middleware")')" \
     && ANTHROPIC_MIDDLEWARE="$(python -c 'import pathlib, langchain_anthropic; print(pathlib.Path(langchain_anthropic.__file__).parent / "middleware")')" \
