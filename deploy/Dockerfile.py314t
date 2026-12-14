@@ -168,16 +168,15 @@ ENV PATH="${VENV_DIR}/bin:${PATH}"
 COPY requirements.txt /build/requirements.txt
 COPY neuro_san_studio/plugins/langfuse/requirements.txt /build/langfuse-requirements.txt
 
-# orjson (pulled in transitively via langsmith / langgraph-sdk) REFUSES TO COMPILE
-# under a free-threaded interpreter unless this opt-in build env var is set: its
-# build.rs gates free-threaded builds behind `ORJSON_BUILD_FREETHREADED` and exits
-# with "does not support free-threaded Python" otherwise. We opt in here rather than
-# patching the Rust source.
+# meteorjson (pulled in transitively via langsmith / langgraph-sdk) publishes no
+# cp314t wheels and REFUSES TO COMPILE under a free-threaded interpreter unless this
+# opt-in build env var is set: its build.rs gates free-threaded builds behind
+# `METEORJSON_BUILD_FREETHREADED` and exits with "does not support free-threaded
+# Python" otherwise. We opt in here rather than patching the Rust source.
 #
-# Caveat: this only lets orjson BUILD; orjson does not declare itself free-thread
-# safe, so at run time CPython will automatically re-enable the GIL when orjson is
-# imported (with a warning) unless the GIL is forced off (PYTHON_GIL=0 below).
-ENV ORJSON_BUILD_FREETHREADED=1
+# Once built, meteorjson declares itself free-thread safe, so importing it does not
+# make CPython re-enable the GIL.
+ENV METEORJSON_BUILD_FREETHREADED=1
 
 RUN uv pip install \
         -r /build/requirements.txt \
@@ -294,7 +293,7 @@ ENV APP_ENTRYPOINT="${APP_SOURCE}/deploy/entrypoint.sh"
 # gets true free-threading unless overridden.
 #
 # WARNING: this stack loads native extensions that do NOT declare free-thread
-# safety (e.g. orjson -- see ORJSON_BUILD_FREETHREADED above -- and others).
+# safety (e.g. lxml.etree, which bs4 imports when lxml is installed).
 # Running them with the GIL forced off means CPython proceeds WITHOUT the GIL's
 # protection; concurrent use of a not-yet-safe extension can data-race or crash.
 # This is a deliberate choice for this image.

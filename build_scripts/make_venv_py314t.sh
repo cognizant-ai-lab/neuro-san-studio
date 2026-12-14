@@ -23,9 +23,9 @@
 #     official python:3.14t image or, usually, a system 3.14t interpreter).
 #   * All dependencies -- including leaf-common and neuro-san -- are installed
 #     from requirements.txt as-is (i.e. from PyPI).
-#   * orjson (transitive via neuro-san -> langsmith / langgraph-sdk) refuses to
-#     build under a free-threaded interpreter unless ORJSON_BUILD_FREETHREADED
-#     is set, so we set it.
+#   * meteorjson (transitive via neuro-san -> langsmith / langgraph-sdk) has no
+#     cp314t wheels and refuses to build under a free-threaded interpreter unless
+#     METEORJSON_BUILD_FREETHREADED is set, so we set it.
 #
 # Pass --local-neuro-san to install neuro-san from the local ../neuro-san source
 # tree instead of the PyPI pin in requirements.txt (useful when testing
@@ -125,7 +125,7 @@ function ensure_build_toolchain() {
         source "${CARGO_HOME:-${HOME}/.cargo}/env"
         command -v cargo >/dev/null 2>&1 || die "rustup install did not put cargo on PATH"
     else
-        die "cargo (Rust) is required to build orjson for free-threaded Python, but was not found.
+        die "cargo (Rust) is required to build meteorjson for free-threaded Python, but was not found.
    Install it with:
        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
        source \"\$HOME/.cargo/env\"
@@ -209,8 +209,8 @@ function main() {
         fi
     fi
 
-    log "installing dependencies (this compiles orjson and possibly others for cp314t)..."
-    ORJSON_BUILD_FREETHREADED=1 \
+    log "installing dependencies (this compiles meteorjson and possibly others for cp314t)..."
+    METEORJSON_BUILD_FREETHREADED=1 \
         uv pip install --python "${venv_python}" "${install_args[@]}"
 
     # 3. Sanity check.
@@ -247,7 +247,7 @@ To use it to run neuro-san-studio from source:
     export OPENAI_API_KEY="<your key>"        # demos default to OpenAI
 
     # Free-threaded builds default to GIL OFF, but importing a not-yet-safe
-    # extension (e.g. orjson) would auto RE-ENABLE it. To match the container,
+    # extension (e.g. lxml.etree, which bs4 imports) would auto RE-ENABLE it. To match the container,
     # which forces it off, export:
     export PYTHON_GIL=0
 
@@ -258,7 +258,7 @@ To use it to run neuro-san-studio from source:
     # (nsflow is installed for the web UI as well.)
 
 Quick GIL check in this venv:
-    ${venv_python} -c "import sys, orjson; print('GIL enabled:', sys._is_gil_enabled())"
+    ${venv_python} -c "import sys, bs4; print('GIL enabled:', sys._is_gil_enabled())"
 
 EOF
 }
