@@ -259,6 +259,9 @@ COPY ./config ${APP_SOURCE}/config
 # llm_config.hocon using a Docker volume, e.g.:
 # docker run -v /path/to/your/llm_config.hocon:${APP_SOURCE}/config/llm_config.hocon ...
 
+# Specifically remove the file_management coded tools to prevent agent-based attacks
+RUN rm -rf ${APP_SOURCE}/coded_tools/file_management
+
 # Set up the entry point for when the container is run
 USER ${USERNAME}
 WORKDIR ${APP_SOURCE}
