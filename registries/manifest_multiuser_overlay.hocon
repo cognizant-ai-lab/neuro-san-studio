@@ -82,4 +82,7 @@
 
     # Agent network test generator
     "agent_network_test_generator.hocon": false,        # Reason #1
+
+    # Self-improving agents
+    "agent_network_consultant.hocon": false,            # Reason #1
 }
