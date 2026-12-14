@@ -16,7 +16,13 @@
 
 from typing import Any
 
-# These re-exports keep langchain/agents/middleware/__init__.py importable.
+# These imports are unused here, but all four are needed. langchain/agents/middleware/__init__.py does
+#   from langchain.agents.middleware.shell_tool import (CodexSandboxExecutionPolicy, DockerExecutionPolicy,
+#       HostExecutionPolicy, RedactionRule, ShellToolMiddleware)
+# so dropping any one of them makes every "from langchain.agents.middleware import ..." fail with an
+# ImportError, including the middleware we do use (e.g. PIIMiddleware). Re-exporting them adds no exposure:
+# they are not AgentMiddleware, so they cannot be named as an agent's middleware, and dropping them here
+# would not hide them anyway, since they stay importable from the private _execution and _redaction modules.
 # pylint: disable=unused-import
 from langchain.agents.middleware._execution import CodexSandboxExecutionPolicy  # noqa: F401
 from langchain.agents.middleware._execution import DockerExecutionPolicy  # noqa: F401
