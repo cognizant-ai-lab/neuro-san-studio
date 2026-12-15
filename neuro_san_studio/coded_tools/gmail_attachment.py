@@ -19,6 +19,7 @@ import base64
 import mimetypes
 import os
 from email.message import EmailMessage
+from pathlib import Path
 from typing import Any
 from typing import Dict
 from typing import List
@@ -28,6 +29,12 @@ from typing import Optional
 from googleapiclient.errors import HttpError
 from langchain_google_community.gmail.utils import build_resource_service
 from neuro_san.interfaces.coded_tool import CodedTool
+
+from neuro_san_studio.utils.contained_path import ContainedPath
+
+# Directory that attachments must be inside. Defaults to the working directory, where the HOCON and HTML files
+# that send_gmail_hocon_html attaches live.
+ATTACHMENT_ROOT_ENV_VAR: str = "GMAIL_ATTACHMENT_ROOT"
 
 
 class GmailAttachment(CodedTool):
@@ -155,8 +162,11 @@ class GmailAttachment(CodedTool):
 
         :param email_message: The email message to which the files will be attached.
         :param attachment_paths: A list of file paths for the files to attach.
+        :raises ValueError: When a path is outside the attachment root or is a hidden file or directory.
+        :raises FileNotFoundError: When a path is not an existing file.
         """
         for path in attachment_paths:
+            self.check_attachment_path(path)
             if not os.path.isfile(path):
                 raise FileNotFoundError(f"Attachment not found: {path}")
 
@@ -169,6 +179,27 @@ class GmailAttachment(CodedTool):
                 email_message.add_attachment(
                     f.read(), maintype=maintype, subtype=subtype, filename=os.path.basename(path)
                 )
+
+    @staticmethod
+    def check_attachment_path(path: str) -> None:
+        """
+        Checks that an attachment path, which the LLM supplies, may be sent out by email.
+
+        The path must be inside the directory named by GMAIL_ATTACHMENT_ROOT, or the working directory when that
+        is not set. No part of the path below that directory may be hidden, which keeps files such as .env and
+        the contents of .git or .ssh out of reach.
+
+        :param path: The attachment path, relative to the working directory or absolute
+        :raises ValueError: When the path is outside the attachment root or is a hidden file or directory.
+        """
+        root: Path = Path(os.environ.get(ATTACHMENT_ROOT_ENV_VAR) or os.getcwd()).resolve()
+        resolved_path: Path = ContainedPath.resolve_within(root, Path(path).absolute())
+
+        # Check every part of the path below the root for a hidden name.
+        part: str = None
+        for part in resolved_path.relative_to(root).parts:
+            if part.startswith("."):
+                raise ValueError(f"Attachment '{path}' is a hidden file or is inside a hidden directory")
 
     async def async_invoke(self, args: Dict[str, Any], sly_data: Dict[str, Any]) -> str:
         """Run invoke asynchronously."""

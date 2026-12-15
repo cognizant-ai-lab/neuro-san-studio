@@ -25,6 +25,9 @@ import aiofiles
 from neuro_san.interfaces.coded_tool import CodedTool
 
 from neuro_san_studio.agent_network_designer.common.and_logger import AndLogger
+from neuro_san_studio.utils.contained_path import ContainedPath
+
+FIXTURES_DIR: str = os.path.join("tests", "fixtures")
 
 _REFERENCE_COMMENT: str = """\
 
@@ -88,7 +91,16 @@ class PersistTestFixture(CodedTool):
         if not target_agent_name:
             target_agent_name = test_fixture.get("agent", "unknown")
 
-        output_dir: str = os.path.join("tests", "fixtures", target_agent_name)
+        # The name comes from sly_data, set from an LLM-supplied path by read_agent_network, or from the
+        # LLM-supplied fixture itself. Refuse a name that would place the file outside the fixtures directory.
+        try:
+            ContainedPath.resolve_within(FIXTURES_DIR, target_agent_name)
+        except ValueError as exc:
+            error_msg = f"Error: Agent name '{target_agent_name}' must stay inside '{FIXTURES_DIR}': {exc}"
+            logger.error(error_msg)
+            return error_msg
+
+        output_dir: str = os.path.join(FIXTURES_DIR, target_agent_name)
         os.makedirs(output_dir, exist_ok=True)
 
         output_path: str = os.path.join(output_dir, file_name)

@@ -22,6 +22,9 @@ from neuro_san.interfaces.coded_tool import CodedTool
 from neuro_san.internals.graph.persistence.agent_network_restorer import AgentNetworkRestorer
 
 from neuro_san_studio.agent_network_designer.common.and_logger import AndLogger
+from neuro_san_studio.utils.contained_path import ContainedPath
+
+REGISTRY_DIR: str = "registries"
 
 
 class ReadAgentNetwork(CodedTool):
@@ -101,10 +104,20 @@ class ReadAgentNetwork(CodedTool):
         logger.info(">>>>>>>>>>>>>>>>>>>Reading Agent Network HOCON>>>>>>>>>>>>>>>>>>")
         logger.info("HOCON file: %s", hocon_file)
 
+        # The path comes from the LLM, and AgentNetworkRestorer joins it to the registry directory without a
+        # containment check. Refuse a path that leaves the registry directory, since the network name derived
+        # from it below also becomes the output directory of persist_test_fixture.
+        try:
+            ContainedPath.resolve_within(REGISTRY_DIR, hocon_file)
+        except ValueError as exc:
+            error_msg = f"Error: Agent network HOCON file '{hocon_file}' must be inside '{REGISTRY_DIR}/': {exc}"
+            logger.error(error_msg)
+            return error_msg
+
         # Parse the HOCON file via AgentNetworkRestorer, which also applies
         # config filter chains (defaults, common defs, name correction).
         try:
-            restorer = AgentNetworkRestorer(registry_dir="registries")
+            restorer = AgentNetworkRestorer(registry_dir=REGISTRY_DIR)
             agent_network = await restorer.async_restore(file_reference=hocon_file)
             network_hocon: dict[str, Any] = agent_network.get_config()
         except (FileNotFoundError, TypeError, ValueError) as exc:
