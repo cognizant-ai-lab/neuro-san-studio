@@ -140,27 +140,17 @@ COPY ./config ${APP_SOURCE}/config
 # - FilesystemClaudeTextEditorMiddleware and FilesystemClaudeMemoryMiddleware create, edit, delete and rename
 #   files. Their module also holds middleware that is still used, so deploy/disabled_anthropic_filesystem_tools.py
 #   is appended to it instead.
-# See those files for why the modules are stubbed rather than deleted. The build fails if LangChain ever moves a
-# module, rather than silently leaving it in place, and deploy/check_disabled_middleware.py fails it if any of
-# these classes can still be constructed or the rest of the middleware packages no longer load.
+# deploy/disable_middleware.sh does the stubbing. See the files above for why the modules are stubbed rather
+# than deleted. The build fails if LangChain ever moves a module, rather than silently leaving it in place, and
+# deploy/check_disabled_middleware.py fails it if any of these classes can still be constructed or the rest of
+# the middleware packages no longer load.
 #
 # It's worth noting that all this rigamarole is needed because we are creating a server that uses an open
 # Agent Network Designer as an input for new networks.  If your server is not using ANDe, and is secure
 # to your own satisfaction, you won't need all this.
-COPY ./deploy/disabled_*.py ./deploy/check_disabled_middleware.py /tmp/disabled_middleware/
-RUN LANGCHAIN_MIDDLEWARE="$(python -c 'import pathlib, langchain; print(pathlib.Path(langchain.__file__).parent / "agents" / "middleware")')" \
-    && ANTHROPIC_MIDDLEWARE="$(python -c 'import pathlib, langchain_anthropic; print(pathlib.Path(langchain_anthropic.__file__).parent / "middleware")')" \
-    && test -f "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
-    && test -f "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
-    && test -f "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
-    && mv /tmp/disabled_middleware/disabled_shell_tool.py "${LANGCHAIN_MIDDLEWARE}/shell_tool.py" \
-    && mv /tmp/disabled_middleware/disabled_file_search.py "${LANGCHAIN_MIDDLEWARE}/file_search.py" \
-    && printf '\n' >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
-    && cat /tmp/disabled_middleware/disabled_anthropic_filesystem_tools.py >> "${ANTHROPIC_MIDDLEWARE}/anthropic_tools.py" \
-    && rm --force "${LANGCHAIN_MIDDLEWARE}"/__pycache__/shell_tool.*.pyc \
-        "${LANGCHAIN_MIDDLEWARE}"/__pycache__/file_search.*.pyc \
-        "${ANTHROPIC_MIDDLEWARE}"/__pycache__/anthropic_tools.*.pyc \
-    && python /tmp/disabled_middleware/check_disabled_middleware.py \
+COPY ./deploy/disable_middleware.sh ./deploy/disabled_*.py ./deploy/check_disabled_middleware.py \
+    /tmp/disabled_middleware/
+RUN bash /tmp/disabled_middleware/disable_middleware.sh /tmp/disabled_middleware \
     && rm --recursive --force /tmp/disabled_middleware
 
 # Set up the entry point for when the container is run
