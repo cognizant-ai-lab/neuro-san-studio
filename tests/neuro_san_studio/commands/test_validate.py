@@ -29,6 +29,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from neuro_san_studio.commands.network_class_checker import NetworkClassChecker
+from neuro_san_studio.commands.project_environment import PACKAGE_TOOL_ROOTS
 from neuro_san_studio.commands.validate import ValidateCommand
 from neuro_san_studio.discovery.manifest_read_error import ManifestReadError
 
@@ -395,7 +396,8 @@ class TestValidateCommandRun(TestCase):  # pylint: disable=too-many-public-metho
     def test_class_check_runs_with_the_project_set_up_like_the_server(self) -> None:
         """
         During the check, the project root is first on sys.path and in PYTHONPATH, and AGENT_TOOL_PATH is
-        the project's coded_tools folder. Afterwards sys.path and the environment are as before.
+        the project's coded_tools folder, then the package's tool roots. Afterwards sys.path and the
+        environment are as before.
         """
         project_dir: str = self._enter_project_dir()
         os.environ.pop("AGENT_TOOL_PATH", None)
@@ -408,7 +410,9 @@ class TestValidateCommandRun(TestCase):  # pylint: disable=too-many-public-metho
 
         root: str = str(Path(project_dir).resolve())
         self.assertEqual(seen.get("path_first"), root)
-        self.assertEqual(seen.get("agent_tool_path"), str(Path(root) / "coded_tools"))
+        self.assertEqual(
+            seen.get("agent_tool_path"), os.pathsep.join([str(Path(root) / "coded_tools"), *PACKAGE_TOOL_ROOTS])
+        )
         self.assertEqual(seen.get("pythonpath"), root)
         self.assertEqual(sys.path, path_before)
         self.assertIsNone(os.environ.get("AGENT_TOOL_PATH"))
@@ -433,7 +437,8 @@ class TestValidateCommandRun(TestCase):  # pylint: disable=too-many-public-metho
 
     def test_class_check_keeps_the_agent_tool_path_the_user_set(self) -> None:
         """
-        An AGENT_TOOL_PATH the user set is used for the check and left as it was.
+        An AGENT_TOOL_PATH the user set is used for the check, with the package's tool roots after it as
+        `ns run` gives the server, and left as it was.
         """
         os.environ["AGENT_TOOL_PATH"] = "my_tools/"
         seen: dict[str, Any] = {}
@@ -441,7 +446,7 @@ class TestValidateCommandRun(TestCase):  # pylint: disable=too-many-public-metho
 
         self._run_with_class_check(ValidateCommand("agent.hocon", registry_dir=self._enter_project_dir()))
 
-        self.assertEqual(seen.get("agent_tool_path"), "my_tools/")
+        self.assertEqual(seen.get("agent_tool_path"), os.pathsep.join(["my_tools/", *PACKAGE_TOOL_ROOTS]))
         self.assertEqual(os.environ.get("AGENT_TOOL_PATH"), "my_tools/")
 
     def test_class_check_keeps_agent_tool_path_only(self) -> None:

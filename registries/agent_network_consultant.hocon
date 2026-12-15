@@ -355,7 +355,7 @@ After the call:
         },
         {
             "name": "read_thinking_trace",
-            "class": "coded_tools.agent_network_consultant.read_thinking_trace.ReadThinkingTrace",
+            "class": "read_thinking_trace.ReadThinkingTrace",
             "function": {
                 "description": "Read the saved per-agent reasoning trace for a failing fixture. Call with no agent_name to list which agents have a trace; call again with agent_name to read that agent's full trace.",
                 "parameters": {
@@ -377,7 +377,7 @@ After the call:
 
         {
             "name": "read_job_log",
-            "class": "coded_tools.agent_network_consultant.read_job_log.ReadJobLog",
+            "class": "read_job_log.ReadJobLog",
             "function": {
                 "description": "Read the tail of the current job's own raw log -- round-level context (iteration progress, which fixtures passed/failed this round, any traceback) rather than one fixture's own trace.",
                 "parameters": {
@@ -394,7 +394,7 @@ After the call:
 
         {
             "name": "network_scratchpad",
-            "class": "coded_tools.agent_network_consultant.network_scratchpad.NetworkScratchpad",
+            "class": "network_scratchpad.NetworkScratchpad",
             "function": {
                 "description": "Append-only history of repair attempts for this network and Consultant run. Read the complete history before deciding a fix. After reviewing the current test report, append outcomes for prior attempts and the changes being tried this turn. Every run uses an isolated history file.",
                 "parameters": {
@@ -417,7 +417,7 @@ After the call:
         # Reuse the existing instruction fan-out implementation with Consultant-specific writing rules.
         {
             "name": "write_all_instructions",
-            "class": "neuro_san_studio.agent_network_designer.tools.write_all_instructions.WriteAllInstructions",
+            "class": "write_all_instructions.WriteAllInstructions",
             "function": {
                 "description": "Fan out writing of `instructions`/`description` for many agents in parallel. Call this ONCE per request with the full list of target agents.",
                 "parameters": {

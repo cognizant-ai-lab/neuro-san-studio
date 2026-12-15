@@ -43,7 +43,7 @@ creation.
 How to run:
     Prerequisites:
         export PYTHONPATH=$(pwd)
-        export AGENT_TOOL_PATH=coded_tools/
+        export AGENT_TOOL_PATH=coded_tools/:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools
         export AGENT_MANIFEST_FILE=registries/manifest.hocon
 
     Option 1 - Direct mode (no server required):

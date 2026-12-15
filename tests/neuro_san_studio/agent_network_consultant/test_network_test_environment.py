@@ -23,6 +23,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from neuro_san_studio.agent_network_consultant.network_test_environment import NetworkTestEnvironment
+from neuro_san_studio.commands.project_environment import PACKAGE_TOOL_ROOTS
 
 
 class TestNetworkTestEnvironment(TestCase):
@@ -44,7 +45,10 @@ class TestNetworkTestEnvironment(TestCase):
                     os.path.join(project_root, "registries", "manifest.hocon"),
                     child_environment.get("AGENT_MANIFEST_FILE"),
                 )
-                self.assertEqual(os.path.join(project_root, "coded_tools"), child_environment.get("AGENT_TOOL_PATH"))
+                self.assertEqual(
+                    os.pathsep.join([os.path.join(project_root, "coded_tools"), *PACKAGE_TOOL_ROOTS]),
+                    child_environment.get("AGENT_TOOL_PATH"),
+                )
                 self.assertEqual(str(mcp_file), child_environment.get("MCP_SERVERS_INFO_FILE"))
                 self.assertEqual(project_root, child_environment.get("PYTHONPATH"))
                 self.assertEqual(thinking_directory, child_environment.get("AGENT_TEST_THINKING_BASIS"))
@@ -72,6 +76,9 @@ class TestNetworkTestEnvironment(TestCase):
 
             for name, value in existing.items():
                 self.assertEqual(value, os.environ.get(name))
+                if name == "AGENT_TOOL_PATH":
+                    # The child also gets the package's tool roots, after the operator's own.
+                    value = os.pathsep.join([value, *PACKAGE_TOOL_ROOTS])
                 self.assertEqual(value, child_environment.get(name))
             self.assertIsNone(scope.owned_thinking_directory())
 

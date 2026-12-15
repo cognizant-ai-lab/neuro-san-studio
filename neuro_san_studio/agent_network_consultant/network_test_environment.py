@@ -58,6 +58,9 @@ class NetworkTestEnvironment:
         }
         for name, value in defaults.items():
             NetworkTestEnvironment._set_default(environment, name, value)
+        # Not a plain default: like `ns run`, the child gets the package's tool roots after a tool path the
+        # operator set, since the networks it runs name the package's tools in short form.
+        environment["AGENT_TOOL_PATH"] = project.resolve_tool_path()
         self._add_project_to_python_path(environment)
         if environment.get("AGENT_TEST_THINKING_BASIS") is None:
             if self._thinking_directory is None:

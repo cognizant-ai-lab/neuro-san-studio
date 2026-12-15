@@ -45,7 +45,7 @@ None — this network runs out of the box:
 
 ### Tool: `web_fetch` (toolbox)
 
-- A shared toolbox coded tool (`neuro_san_studio.coded_tools.web_fetch.WebFetch`) that fetches one URL and returns
+- A shared toolbox coded tool (`web_fetch.WebFetch` in `neuro_san_studio/coded_tools/`) that fetches one URL and returns
   its plain-text body plus metadata. Handles HTML pages and PDF documents.
 - Content is truncated to `max_content_chars` (default 20000); optional `allowed_domains` / `blocked_domains`
   parameters restrict where it may go.

@@ -243,7 +243,7 @@ To use it to run neuro-san-studio from source:
     source "${VENV_DIR}/bin/activate"
     export PYTHONPATH="${REPO_ROOT}"
     export AGENT_MANIFEST_FILE="${REPO_ROOT}/registries/manifest.hocon"
-    export AGENT_TOOL_PATH="${REPO_ROOT}/coded_tools"
+    export AGENT_TOOL_PATH="${REPO_ROOT}/coded_tools:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools"
     export OPENAI_API_KEY="<your key>"        # demos default to OpenAI
 
     # Free-threaded builds default to GIL OFF, but importing a not-yet-safe

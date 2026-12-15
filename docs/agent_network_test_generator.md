@@ -232,7 +232,7 @@ Generated fixtures are not automatically registered in the test suite. To run on
 source venv/bin/activate
 export PYTHONPATH=$(pwd)
 export AGENT_MANIFEST_FILE=$(pwd)/registries/manifest.hocon
-export AGENT_TOOL_PATH=$(pwd)/coded_tools
+export AGENT_TOOL_PATH=$(pwd)/coded_tools:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools
 python -c "
 from unittest import TestCase
 from neuro_san.test.unittest.dynamic_hocon_unit_tests import DynamicHoconUnitTests

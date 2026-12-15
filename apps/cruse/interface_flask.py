@@ -32,7 +32,10 @@ from apps.cruse.cruse_assistant import set_up_cruse_assistant
 from apps.cruse.cruse_assistant import tear_down_cruse_assistant
 
 os.environ["AGENT_MANIFEST_FILE"] = "registries/manifest.hocon"
-os.environ["AGENT_TOOL_PATH"] = "coded_tools"
+# The project's coded_tools, then the package's shared (toolbox) and designer tool roots.
+os.environ["AGENT_TOOL_PATH"] = os.pathsep.join(
+    ["coded_tools", "neuro_san_studio.coded_tools", "neuro_san_studio.agent_network_designer.tools"]
+)
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = "secret!"

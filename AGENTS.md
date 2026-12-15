@@ -75,7 +75,9 @@ Custom Python tools live in `coded_tools/`.
   Front-Man-only by default.
 - Short-form `class` resolves via `AGENT_TOOL_PATH` (default `coded_tools/`) plus the network's path, so
   `basic/my_network.hocon` with `"class": "order_lookup.OrderLookup"` loads
-  `coded_tools/basic/my_network/order_lookup.py`. Fully qualify anything under `neuro_san_studio/coded_tools/`.
+  `coded_tools/basic/my_network/order_lookup.py`. Tools under `neuro_san_studio/coded_tools/` and the designer's
+  `neuro_san_studio/agent_network_designer/tools/` are short-form too (`web_fetch.WebFetch`): both packages are
+  `AGENT_TOOL_PATH` roots. Never fully qualify a coded tool: `AGENT_TOOL_PATH_ONLY` is on in the Dockerfiles.
 - A subfolder prefixes the runtime name, so `"generated/my_network.hocon"` is addressed as
   `generated/my_network`. Use the prefixed name in `ns chat` and in test fixtures.
 - In a manifest, `serve` loads the network, `public` lists it in `/list`, and `mcp` exposes it as an MCP tool.

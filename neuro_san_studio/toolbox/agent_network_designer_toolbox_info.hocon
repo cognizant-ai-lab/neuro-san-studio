@@ -29,7 +29,7 @@
     # https://python.langchain.com/docs/integrations/chat/openai/#responses-api
 
     "openai_code_interpreter": {
-        "class": "neuro_san_studio.coded_tools.openai_code_interpreter.OpenAICodeInterpreter",
+        "class": "openai_code_interpreter.OpenAICodeInterpreter",
         "description": "Executes Python code and performs tasks such as plotting, data analysis, or math using the OpenAI Code Interpreter tool.",
         "parameters": {
             "type": "object",
@@ -44,7 +44,7 @@
     },
 
     "openai_image_generation": {
-        "class": "neuro_san_studio.coded_tools.openai_image_generation.OpenAIImageGeneration",
+        "class": "openai_image_generation.OpenAIImageGeneration",
         "description": "Tool that generates image using OpenAI tool",
         "parameters": {
             "type": "object",
@@ -62,7 +62,7 @@
 
     # Wikimedia Media search tool for retrieving image, audio, and video URLs from Wikimedia Commons.
     "wikimedia_media_search": {
-        "class": "neuro_san_studio.coded_tools.wikimedia_media_search.WikimediaMediaSearch",
+        "class": "wikimedia_media_search.WikimediaMediaSearch",
         "description": """
         Searches Wikimedia Commons for media files (images, audio, video) and returns direct URLs with proper file extensions.
 This tool is excellent for finding high-quality, properly licensed multimedia content from Wikimedia Commons.
@@ -99,7 +99,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     # This search tool requires no API key.
     # Reference: https://github.com/deedy5/ddgs
     "ddgs_search": {
-        "class": "neuro_san_studio.coded_tools.ddgs_search.DdgsSearch",
+        "class": "ddgs_search.DdgsSearch",
         "description": "Performs a web search using DDGS Search.",
         "parameters": {
             "type": "object",
@@ -118,7 +118,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     # Fetches the content of a URL and returns its plain-text body.
     # Supports HTML pages and PDFs. Requires: beautifulsoup4, aiohttp, pypdf
     "web_fetch": {
-        "class": "neuro_san_studio.coded_tools.web_fetch.WebFetch",
+        "class": "web_fetch.WebFetch",
         "description": "Fetches the content of a URL and returns its plain-text body along with metadata. Supports HTML pages and PDF documents.",
         "parameters": {
             "type": "object",
@@ -184,7 +184,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     #       }
     #   }
     "read_file": {
-        "class": "neuro_san_studio.coded_tools.file_management.read_file.ReadFile",
+        "class": "file_management.read_file.ReadFile",
         "description": "Reads the contents of a local text file (with optional line range and char cap) and returns the text plus metadata. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists.",
         "parameters": {
             "type": "object",
@@ -216,7 +216,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     # intentionally not exposed in the schema below; without `allowed_paths`
     # the tool refuses every call (deny-by-default).
     "write_file": {
-        "class": "neuro_san_studio.coded_tools.file_management.write_file.WriteFile",
+        "class": "file_management.write_file.WriteFile",
         "description": "Creates or overwrites a local text file with the given content. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists. Overwriting an existing file and creating missing parent directories both require explicit opt-in flags.",
         "parameters": {
             "type": "object",
@@ -248,7 +248,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     # intentionally not exposed in the schema below; without `allowed_paths`
     # the tool refuses every call (deny-by-default).
     "list_directory": {
-        "class": "neuro_san_studio.coded_tools.file_management.list_directory.ListDirectory",
+        "class": "file_management.list_directory.ListDirectory",
         "description": "Lists the files and subdirectories of a local directory (name, type, size), sorted by name. Access is restricted by operator-configured allow/block lists for paths and extensions; the LLM cannot influence those lists. Entries outside the allowed scope are omitted from the listing.",
         "parameters": {
             "type": "object",
@@ -277,7 +277,7 @@ Supports searching for images, audio files (mp3, ogg, flac, wav), and video file
     # the schema below; without `allowed_paths` the tool refuses every call
     # (deny-by-default).
     "copy_file": {
-        "class": "neuro_san_studio.coded_tools.file_management.copy_file.CopyFile",
+        "class": "file_management.copy_file.CopyFile",
         "description": "Copies one local file to a new path, like cp, and leaves the source unchanged. The copy keeps the source's permissions and timestamps. Access is restricted by operator-configured allow/block lists for paths and extensions, checked on both the source and the destination; the LLM cannot influence those lists. Replacing an existing file requires an explicit opt-in flag.",
         "parameters": {
             "type": "object",
