@@ -43,7 +43,9 @@ Provide current date and time for a specified timezone (default to UTC). This to
 Send and manage emails through Gmail integration.
 
 * **`gmail_toolkit`** — Access Gmail functionality (read, search, compose)
-* **`send_gmail_message_with_attachment`** — Send emails with file attachments
+* **`send_gmail_message_with_attachment`** — Send emails with file attachments. An attachment must be inside the
+  directory set by the `GMAIL_ATTACHMENT_ROOT` environment variable, or the working directory by default, and
+  cannot be a hidden file or be inside a hidden directory.
 
 ### File Management
 
