@@ -115,7 +115,10 @@ COPY --from=builder /install /usr/local
 #       - its own toolbox in ./neuro_san_studio/toolbox
 #       - its own code, including the validation of designed networks, in ./neuro_san_studio
 # The file_management coded tools are excluded to prevent agent-based attacks on the container's filesystem
-COPY --exclude=coded_tools/file_management ./neuro_san_studio ${APP_SOURCE}/neuro_san_studio
+# The anthropic_code_execution coded tool is excluded because it writes downloaded files to the local filesystem
+COPY --exclude=coded_tools/file_management \
+     --exclude=coded_tools/anthropic_code_execution.py \
+     ./neuro_san_studio ${APP_SOURCE}/neuro_san_studio
 COPY ./registries ${APP_SOURCE}/registries
 COPY --exclude=file_management ./coded_tool[s] ${APP_SOURCE}/coded_tools
 COPY ./middleware ${APP_SOURCE}/middleware
