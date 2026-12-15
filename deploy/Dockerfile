@@ -77,12 +77,19 @@ ENV USERNAME="neuro-san"
 ENV APP_HOME="/usr/local/${USERNAME}"
 ENV APP_SOURCE="${APP_HOME}/myapp"
 
+# The runtime user owns only its home directory and /var/log. Everything else under /usr/local -- the
+# Python interpreter, its standard library, site-packages and the app source -- stays owned by root, so
+# an agent that gains a file-write primitive cannot replace code that the server later imports.
+#
+# In Kubernetes, also set "readOnlyRootFilesystem: true" in the container's securityContext. That makes the
+# whole image immutable at runtime, including the home directory and /var/log, which this image cannot lock
+# down by itself. The server still needs a writable temp directory, so mount an emptyDir (medium: Memory,
+# with a sizeLimit) at /tmp. Mount further emptyDirs only where a deployment is found to need them.
 RUN \
     useradd -ms /bin/bash -d ${APP_HOME} -u 1001 ${USERNAME} \
     && echo ${USERNAME}:pw | chpasswd \
     && mkdir -p ${APP_HOME}/.ssh \
     && chown -R ${USERNAME}: ${APP_HOME} \
-    && chown -R ${USERNAME}: /usr/local/ \
     && chown -R ${USERNAME}: /var/log
 
 # Set up a place for the mount of secrets to happen
