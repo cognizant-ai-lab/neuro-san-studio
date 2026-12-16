@@ -20,6 +20,7 @@ from neuro_san.internals.validation.network.structure_network_validator import S
 from neuro_san.internals.validation.network.toolbox_network_validator import ToolboxNetworkValidator
 from neuro_san.internals.validation.network.url_network_validator import UrlNetworkValidator
 
+from neuro_san_studio.agent_network_designer.common.agent_name_guard import AgentNameGuard
 from neuro_san_studio.agent_network_designer.middleware.validation.agent_network_validation_middleware import (
     AgentNetworkValidationMiddleware,
 )
@@ -84,7 +85,28 @@ class AgentNetworkStructureValidationMiddleware(AgentNetworkValidationMiddleware
             StructureNetworkValidator().validate(network_def)
             + ToolboxNetworkValidator(toolbox_tools).validate(network_def)
             + UrlNetworkValidator(external_network_names, mcp_servers).validate(network_def)
+            + self._agent_name_errors(network_def)
         )
+
+    @staticmethod
+    def _agent_name_errors(network_def: dict[str, Any]) -> list[str]:
+        """
+        Check every agent name in the definition with AgentNameGuard, the rule the editor's tools apply when they
+        create or rename an agent.
+
+        A definition can also arrive whole in the request, without going through those tools, so the names are
+        checked here as well. A valid name holds only letters, digits, underscores and hyphens, so it can never
+        break out of the quotes it is written between in a saved network file.
+
+        :param network_def: The agent network definition to check
+        :return: One error string for each invalid agent name, empty if all are valid
+        """
+        errors: list[str] = []
+        for agent_name in network_def.keys():
+            error: str | None = AgentNameGuard.agent_name_error(agent_name)
+            if error is not None:
+                errors.append(error)
+        return errors
 
     def format_error(self, error_list: list[str]) -> str:
         """
