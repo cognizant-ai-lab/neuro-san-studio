@@ -47,7 +47,7 @@
     # Exposes `you-search` (web search) and `you-discover` (a search for AI agents, MCP servers and skills).
     # you-contents and you-research require the authenticated/paid tier — see the commented section below.
     # Docs: https://docs.you.com/build-with-agents/mcp-server
-    "https://api.you.com/mcp?profile=free": {
+    "https://api.you.com/mcp/free": {
         "tools": ["you-search", "you-discover"]
     },
 
