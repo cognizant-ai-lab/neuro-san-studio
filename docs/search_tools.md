@@ -276,9 +276,8 @@ _Example Usage in Neuro San Studio_:
 
 WebRouter is an open-source (Apache 2.0) Python library and MCP server that sends each web search or page read to
 one of several search and extraction providers, and moves on to the next provider when one fails, is rate limited or
-returns nothing. It does not run a search engine of its own. With no API key it uses the keyless tiers those
-providers offer, listed below, so an agent still gets results when one of them is rate limited. A provider key set in
-the environment where the server runs adds that provider and is tried before the keyless tiers.
+returns nothing. It does not run a search engine of its own. With no provider credentials available to the MCP
+server, WebRouter uses the keyless tiers listed below.
 
 The MCP server exposes these two tools, among others:
 
@@ -289,7 +288,7 @@ _MCP Configuration:_
 
 WebRouter has no hosted endpoint, so you run the server on your own machine:
 
-1. Install it with `pip install "webrouter[mcp]"`
+1. Install the version used to verify this example with `pip install "webrouter[mcp]==0.17.0"`.
 2. Start it with `web-router-mcp --transport http --port 8100`. It serves `http://127.0.0.1:8100/mcp` and binds to
    loopback only. Without `--port` it listens on port 8000, which other examples in this repo also use.
 
@@ -315,15 +314,43 @@ With no key, WebRouter calls each provider's own endpoint for keyless use, in th
 when a provider answers that it is rate limited or out of free quota. It sets that provider aside for a cooldown
 instead of retrying it.
 
-- `search`: Nimble (capped per caller per day), Tavily's anonymous tier, You.com's free MCP profile
-  (`https://api.you.com/mcp?profile=free`), Exa's hosted MCP server, Parallel's Search MCP and
-  Keenable's public endpoint (1,000 requests an hour per IP).
-- `extract`: Nimble, Tavily's anonymous tier, Jina Reader (20 requests a minute), Firecrawl's keyless tier (capped
-  per IP per day) and Keenable's public endpoint.
+- `search`: Nimble, Tavily's anonymous tier, You.com's free MCP profile, Exa's hosted MCP server,
+  Parallel's Search MCP and Keenable's public endpoint.
+- `extract`: Nimble, Tavily's anonymous tier, Jina Reader, Firecrawl's keyless tier and Keenable's public endpoint.
 
-The other keyless limits are set per IP address and not published. Each provider's own terms apply to its tier. To
-rely on one provider, set its key; see the
-[providers list](https://docs.webrouter.net/providers) for the variable each one reads.
+You.com documents [`https://api.you.com/mcp/free`](https://you.com/docs/agents/mcp-server) for keyless access.
+WebRouter 0.17.0 calls the older URL, `https://api.you.com/mcp?profile=free`. If that call fails, `auto`
+can continue to the next provider. Each provider's terms and limits apply.
+
+_Provider priority:_
+
+The default `auto` chain tries its preferred credentialed providers first, then keyless routes, then additional
+configured providers. Requests can skip providers that don't support their options. A provider credential can
+enable billable calls. For keyless-only use, run the MCP server in an isolated environment with no provider
+credentials in the process or its configuration files.
+
+The MCP `search` tool accepts `provider` to select one backend for a call. The stock server does not expose a
+custom chain for that tool. For an explicit keyless-first chain in Python, pass `provider_config` to the library.
+This example searches Exa's keyless MCP endpoint before trying Brave with an explicitly supplied key.
+The chain stops at the first usable result and uses the order you list.
+
+```python
+import os
+
+from web_router import WebRouter
+
+with WebRouter(
+    use_environment=False,
+    provider_config={
+        "auto": {"chain": {"search": ["exa-mcp", "brave"]}},
+        "brave": {"api_key": os.environ["BRAVE_API_KEY"]},
+    },
+) as router:
+    result = router.search("Python pathlib documentation")
+    print(result.provider)
+```
+
+See [Choosing the order yourself](https://docs.webrouter.net/providers#choosing-the-order-yourself).
 
 _Example Usage in Neuro San Studio:_
 
