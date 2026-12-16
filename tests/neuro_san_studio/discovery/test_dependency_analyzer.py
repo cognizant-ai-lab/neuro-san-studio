@@ -81,6 +81,33 @@ class TestShortFormResolution:
         )
         assert result == "coded_tools/basic/accountant.py"
 
+    def test_top_level_network_finds_tools_in_its_own_dir(self, tmp_path: Path) -> None:
+        """A top-level network's short-form refs resolve under coded_tools/<network>/.
+
+        Regression for PR #1609: registries/agent_network_consultant.hocon uses short names
+        for tools in coded_tools/agent_network_consultant/, and `ns import`/`ns export`
+        must still copy them.
+        """
+        registries = tmp_path / "registries"
+        registries.mkdir()
+        (registries / "helper.hocon").write_text(
+            """{
+    "tools": [
+        { "name": "helper", "class": "do_thing.DoThing" },
+        { "name": "shared", "class": "shared_tool.SharedTool" }
+    ]
+}
+"""
+        )
+        own_tool = tmp_path / "coded_tools" / "helper" / "do_thing.py"
+        own_tool.parent.mkdir(parents=True)
+        own_tool.write_text("class DoThing: pass\n")
+        (tmp_path / "coded_tools" / "shared_tool.py").write_text("class SharedTool: pass\n")
+        (tmp_path / "middleware").mkdir()
+
+        deps = _analyzer(tmp_path).get_transitive_dependencies(str(registries / "helper.hocon"))
+        assert sorted(deps.coded_tools) == ["coded_tools/helper/do_thing.py", "coded_tools/shared_tool.py"]
+
 
 class TestAnalysisLogging:
     """`get_transitive_dependencies` must keep pyhocon quiet and put its logger back."""
