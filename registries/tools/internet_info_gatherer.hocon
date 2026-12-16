@@ -77,7 +77,7 @@ Gather information from the internet to respond to the inquiry:
    (it handles HTML pages and PDFs). Fetch more sources when they disagree or a page falls short.
 3. Answer from what the pages actually say, and cite the URLs you used.
 """ ${expertise_scoping_instructions},
-            "tools": ["https://api.you.com/mcp?profile=free", "web_fetch"]
+            "tools": ["https://api.you.com/mcp/free", "web_fetch"]
         },
 
         # web_fetch comes from the shared toolbox (see
