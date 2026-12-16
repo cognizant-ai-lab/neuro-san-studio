@@ -59,6 +59,7 @@
     # Tools
     "tools/agent_network_html_creator.hocon": false,    # Reason #3
     "tools/agentforce.hocon": false,                    # Reason #2
+    "tools/anthropic_code_execution.hocon": false,      # Reason #1
     "tools/openai_image_generation.hocon": false,       # Reason #1
     "tools/persistent_memory_local.hocon": false,       # Reason #1
     "tools/google_workspace.hocon": false,              # Reason #7
