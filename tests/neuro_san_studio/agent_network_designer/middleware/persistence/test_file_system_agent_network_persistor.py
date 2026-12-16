@@ -364,6 +364,52 @@ class TestFileSystemAgentNetworkPersistor(IsolatedAsyncioTestCase):  # pylint: d
         self.assertFalse(Path(tmp_dir, "escaped.hocon").exists())
         self.assertFalse(Path(tmp_dir, "generated").exists())
 
+    # Names the manifest cannot hold as a double-quoted key: one that would close the key and look up an
+    # environment variable, a lone quote, a backslash, a line break, another control character and DEL.
+    UNWRITABLE_NAMES: list[str] = [
+        'x.hocon": true, "leak": ${HOME}, "y',
+        'say "hi"',
+        "back\\slash",
+        "line\nbreak",
+        "bell\x07",
+        "delete\x7f",
+    ]
+
+    def test_get_network_file_path_rejects_names_the_manifest_cannot_hold(self) -> None:
+        """
+        A name with a double quote, a backslash or a control character is refused with ValueError, since the
+        manifest writes the name as a double-quoted key that cannot hold it.
+        """
+        tmp_dir: str = self._make_temp_dir()
+        persistor: FileSystemAgentNetworkPersistor = self._make_persistor(tmp_dir)
+        for name in self.UNWRITABLE_NAMES:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                persistor.get_network_file_path(name)
+
+    def test_get_network_file_path_allows_other_characters(self) -> None:
+        """
+        A name with spaces, dots, hyphens, non-ASCII text or substitution syntax is allowed, since it stays inside
+        the quotes of the manifest key, where HOCON looks nothing up.
+        """
+        tmp_dir: str = self._make_temp_dir()
+        persistor: FileSystemAgentNetworkPersistor = self._make_persistor(tmp_dir)
+        for name in ("my net", "v1.2-final", "café", "price ${x}"):
+            with self.subTest(name=name):
+                self.assertEqual(persistor.get_network_file_path(name), Path(tmp_dir, "generated", f"{name}.hocon"))
+
+    async def test_persist_refuses_a_name_the_manifest_cannot_hold_and_writes_nothing(self) -> None:
+        """
+        async_persist refuses such a name before writing anything: neither the network file nor the manifest is
+        written, and the generated directory itself is not even created.
+        """
+        tmp_dir: str = self._make_temp_dir()
+        persistor: FileSystemAgentNetworkPersistor = self._make_persistor(tmp_dir)
+
+        with self.assertRaises(ValueError):
+            await persistor.async_persist('{"tools": []}\n', self.UNWRITABLE_NAMES[0])
+
+        self.assertFalse(Path(tmp_dir, "generated").exists())
+
     # Tests for async_restore_metadata
 
     async def test_restore_metadata_stat_failure_returns_none_and_warns(self) -> None:

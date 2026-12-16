@@ -16,7 +16,7 @@
 
 """
 Tests for HoconAgentNetworkAssembler: sly_data_schema emission, the generated-network execution timeout,
-metadata block rendering and how agent descriptions and instructions are written.
+metadata block rendering and how agent descriptions, instructions, names and tool references are written.
 """
 
 import asyncio
@@ -27,6 +27,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from unittest import TestCase
+from unittest.mock import patch
 
 from neuro_san.internals.persistence.abstract_async_config_restorer import AbstractAsyncConfigRestorer
 from pyhocon import ConfigFactory
@@ -36,6 +37,9 @@ from neuro_san_studio.agent_network_designer.middleware.persistence.agent_networ
 )
 from neuro_san_studio.agent_network_designer.middleware.persistence.agent_network_metadata_block import (
     AgentNetworkMetadataBlock,
+)
+from neuro_san_studio.agent_network_designer.middleware.persistence.designer_common_instructions import (
+    DesignerCommonInstructions,
 )
 from neuro_san_studio.agent_network_designer.middleware.persistence.hocon_agent_network_assembler import (
     DESCRIPTION_CLOSING_INDENT,
@@ -67,8 +71,8 @@ class TestHoconAgentNetworkAssembler(TestCase):
     The generated text declares the network's MCP header needs in the front man's sly_data_schema, carries the
     generated-network execution timeout and renders the metadata block it is given. The header stamps date_created
     on a block that has none, so the text a client downloads always carries a creation date; date_modified is the
-    persistence middleware's business (file mode only) and the header never adds it. Each agent's description and
-    instructions read back as written, whatever the text holds.
+    persistence middleware's business (file mode only) and the header never adds it. Each agent's description,
+    instructions, name and tool references, and the network name, read back as written, whatever they hold.
     """
 
     @staticmethod
@@ -520,3 +524,116 @@ class TestHoconAgentNetworkAssembler(TestCase):
 
                 # The agent with tools: its instructions sit between the prefix and the AAOSA instructions.
                 self.assertIn("${instructions_prefix} " + expected + " ${aaosa_instructions}", hocon_text)
+
+    # Text for agent names, tool references and the network name: an embedded quote, a text that would close a
+    # double-quoted string and look up an environment variable, one that would do the same from inside the triple
+    # quotes of the instructions prefix, three double quotes alone, substitution syntax, a backslash, a line break
+    # and non-ASCII text. A tab reads back as spaces between triple quotes, so it is only in NAME_ONLY_TEXTS.
+    NAME_TEXTS: list[str] = [
+        'say "hi"',
+        '", "leak": ${NSX_NAME_CANARY}, "spare": "',
+        'net"""\n"leak": ${NSX_NAME_CANARY},\n"spare": """x',
+        'three """ quotes',
+        "${NSX_NAME_CANARY} and ${?NSX_NAME_CANARY}",
+        "back\\slash",
+        "line\nbreak",
+        "café",
+    ]
+    # Text that reads back as written in a double-quoted name but not between the triple quotes of the prefix.
+    NAME_ONLY_TEXTS: list[str] = [
+        "tab\there",
+    ]
+    # The value of the environment variable the texts above name. It must never show up in what is read back.
+    NAME_CANARY: str = "canary-value"
+
+    @staticmethod
+    def _named_network(text: str) -> dict[str, Any]:
+        """
+        Build a network whose front man, agent with tools, leaf, toolbox agent and URL tool reference all hold the
+        same text in their names.
+
+        :param text: The text for every agent name and the tool reference
+        :return: The agent network definition, front man first
+        """
+        return {
+            "front " + text: {
+                "description": "top",
+                "instructions": "Coordinate.",
+                "tools": ["helper " + text, "https://example.com/" + text],
+            },
+            "helper " + text: {
+                "description": "helps",
+                "instructions": "Help.",
+                "tools": ["leaf " + text, "toolbox " + text],
+            },
+            "leaf " + text: {
+                "description": "answers",
+                "instructions": "Answer.",
+            },
+            "toolbox " + text: {},
+        }
+
+    def test_any_agent_name_and_tool_reference_reads_back_as_written(self) -> None:
+        """
+        Any text in agent names and tool references parses and reads back as written, in every kind of agent
+        block, and a ${...} in it is never looked up in the environment.
+        """
+        assembler: HoconAgentNetworkAssembler = HoconAgentNetworkAssembler(demo_mode=False)
+        with patch.dict(os.environ, {"NSX_NAME_CANARY": self.NAME_CANARY}):
+            for text in self.NAME_TEXTS + self.NAME_ONLY_TEXTS:
+                with self.subTest(text=text):
+                    network_def: dict[str, Any] = self._named_network(text)
+                    hocon_text: str = asyncio.run(
+                        assembler.assemble_agent_network(network_def, "front " + text, "test_net", [])
+                    )
+
+                    config: dict[str, Any] = self._parse(hocon_text)
+
+                    agents: list[Any] = config.get("tools")
+                    names: list[str] = []
+                    for agent in agents:
+                        names.append(agent.get("name"))
+                    self.assertEqual(names, list(network_def.keys()))
+                    self.assertEqual(list(agents[0].get("tools")), network_def.get("front " + text).get("tools"))
+                    self.assertEqual(list(agents[1].get("tools")), network_def.get("helper " + text).get("tools"))
+                    self.assertEqual(agents[3].get("toolbox"), "toolbox " + text)
+                    self.assertNotIn(self.NAME_CANARY, str(config))
+
+    def test_any_network_name_reads_back_in_the_instructions_prefix(self) -> None:
+        """
+        Any network name parses and reads back as written inside the instructions prefix, between triple quotes
+        or, when it holds three double quotes, as one double-quoted string, and a ${...} in it is never looked up
+        in the environment.
+        """
+        assembler: HoconAgentNetworkAssembler = HoconAgentNetworkAssembler(demo_mode=False)
+        with patch.dict(os.environ, {"NSX_NAME_CANARY": self.NAME_CANARY}):
+            for text in self.NAME_TEXTS:
+                with self.subTest(text=text):
+                    hocon_text: str = asyncio.run(assembler.assemble_agent_network(NETWORK_DEF, "front_man", text, []))
+
+                    config: dict[str, Any] = self._parse(hocon_text)
+
+                    expected: str = (
+                        "\n"
+                        + DesignerCommonInstructions.PREFIX_OPENING
+                        + " "
+                        + text
+                        + ".\n"
+                        + DesignerCommonInstructions.PREFIX_RULES
+                        + "\n"
+                    )
+                    self.assertEqual(config.get("instructions_prefix"), expected)
+                    self.assertNotIn(self.NAME_CANARY, str(config))
+
+    def test_plain_names_are_written_as_before(self) -> None:
+        """
+        A plain agent name and tool reference are written between plain double quotes and a plain network name
+        sits in the instructions prefix between triple quotes, so saved files keep their layout.
+        """
+        hocon_text: str = self._assemble(None)
+
+        self.assertIn('            "name": "front_man",\n', hocon_text)
+        self.assertIn(f'            "tools": ["helper", "{OAUTH_URL}"]\n', hocon_text)
+        self.assertIn(
+            '   "instructions_prefix": """\n' + DesignerCommonInstructions.PREFIX_OPENING + " test_net.\n", hocon_text
+        )
