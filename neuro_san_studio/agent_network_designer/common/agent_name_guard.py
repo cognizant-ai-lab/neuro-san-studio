@@ -63,7 +63,8 @@ class AgentNameGuard:
                 "description, or tools."
             )
 
-        if not re.match(ToolNameNetworkValidator.TOOL_NAME_PATTERN, agent_name):
+        # fullmatch, since the pattern's "$" alone also matches before a trailing line break.
+        if not re.fullmatch(ToolNameNetworkValidator.TOOL_NAME_PATTERN, agent_name):
             return (
                 f"Error: '{agent_name}' is not a valid agent name. Agent names may contain "
                 "only letters, digits, underscores, and hyphens "
