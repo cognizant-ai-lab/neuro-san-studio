@@ -22,7 +22,7 @@ actually say instead of from snippets.
 
 None — this network runs out of the box:
 
-- The you.com MCP server's free tier (`?profile=free`) needs no API key and no OAuth.
+- The you.com MCP server's free tier (`/mcp/free`) needs no API key and no OAuth.
 - `web_fetch`'s packages (`aiohttp`, `beautifulsoup4`, `pypdf`) ship in `requirements.txt`.
 - `python -m neuro_san_studio run` automatically points `AGENT_TOOLBOX_INFO_FILE` at this repo's
   [toolbox_info.hocon](../../../neuro_san_studio/toolbox/toolbox_info.hocon), where `web_fetch` is defined. If you
@@ -39,7 +39,7 @@ None — this network runs out of the box:
 
 ### Tool: you.com MCP server (free tier)
 
-- `https://api.you.com/mcp?profile=free`, connected as a remote MCP tool over streamable HTTP.
+- `https://api.you.com/mcp/free`, connected as a remote MCP tool over streamable HTTP.
 - Free tier exposes two tools: `you-search` returns web search results with titles, URLs, and snippets, and
   `you-discover` finds AI agents, MCP servers and skills.
 

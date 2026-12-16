@@ -16,10 +16,13 @@
 
 from typing import Any
 
+from leaf_common.validation.composite_dictionary_validator import CompositeDictionaryValidator
+from leaf_common.validation.dictionary_validator import DictionaryValidator
 from neuro_san.internals.validation.network.structure_network_validator import StructureNetworkValidator
 from neuro_san.internals.validation.network.toolbox_network_validator import ToolboxNetworkValidator
 from neuro_san.internals.validation.network.url_network_validator import UrlNetworkValidator
 
+from neuro_san_studio.agent_network_designer.common.agent_name_network_validator import AgentNameNetworkValidator
 from neuro_san_studio.agent_network_designer.middleware.validation.agent_network_validation_middleware import (
     AgentNetworkValidationMiddleware,
 )
@@ -32,7 +35,7 @@ class AgentNetworkStructureValidationMiddleware(AgentNetworkValidationMiddleware
     """
     Middleware that validates an agent network definition after each agent turn.
 
-    Runs structural, toolbox, and URL validators against the current network
+    Runs structural, toolbox, URL and agent name validators against the current network
     definition stored in sly_data. If validation errors are found, a human
     message containing the errors is injected and control jumps back to the
     model so it can self-correct.
@@ -75,16 +78,18 @@ class AgentNetworkStructureValidationMiddleware(AgentNetworkValidationMiddleware
                 mcp_servers.append(url)
         toolbox_tools: dict[str, Any] = await GetToolbox.get_toolbox_info()
 
-        return (
+        validators: list[DictionaryValidator] = [
             # The structure validator checks for the following structural issues:
             # - tools shape: the tools field must be a list of strings or dictionaries
             # - cyclic networks: the network must not contain cycles
             # - missing agents: all agents referred to in "tools" must be defined in the network
             # - unreachable nodes: all agents must be reachable
-            StructureNetworkValidator().validate(network_def)
-            + ToolboxNetworkValidator(toolbox_tools).validate(network_def)
-            + UrlNetworkValidator(external_network_names, mcp_servers).validate(network_def)
-        )
+            StructureNetworkValidator(),
+            ToolboxNetworkValidator(toolbox_tools),
+            UrlNetworkValidator(external_network_names, mcp_servers),
+            AgentNameNetworkValidator(),
+        ]
+        return CompositeDictionaryValidator(validators).validate(network_def)
 
     def format_error(self, error_list: list[str]) -> str:
         """

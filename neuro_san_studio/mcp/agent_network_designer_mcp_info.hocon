@@ -37,7 +37,7 @@
     },
 
     # You.com free tier: web search, and a search for AI agents, MCP servers and skills.
-    "https://api.you.com/mcp?profile=free": {},
+    "https://api.you.com/mcp/free": {},
 
     # World Clock Pro: current time, time zone conversion and daylight saving time.
     "https://worldclock.pro/mcp": {},

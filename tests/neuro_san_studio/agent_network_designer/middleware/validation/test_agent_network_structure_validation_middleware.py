@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock
 
 from langchain_core.messages import HumanMessage
 
+from neuro_san_studio.agent_network_designer.common.agent_name_guard import AgentNameGuard
 from neuro_san_studio.agent_network_designer.common.constants import AGENT_NETWORK_DEFINITION
 from neuro_san_studio.agent_network_designer.middleware.validation.agent_network_structure_validation_middleware import (  # noqa: E501
     AgentNetworkStructureValidationMiddleware,
@@ -194,6 +195,24 @@ class TestAgentNetworkStructureValidationMiddleware(IsolatedAsyncioTestCase):
         result: dict[str, Any] | None = await self._after_agent(network_def)
 
         self.assertIn(UNKNOWN_NETWORK_ERROR, self._sent_back_to_model(result))
+
+    async def test_reports_an_agent_name_the_editor_tools_would_refuse(self) -> None:
+        """
+        An agent name the editor's tools would refuse is reported here too, with the same message, since a
+        definition can reach the save without going through those tools. Its parent's tools list names it, so
+        no other check complains.
+        """
+        bad_name: str = 'helper", "leak": ${HOME}, "spare": "x'
+        network_def: dict[str, Any] = deepcopy(VALID_NETWORK)
+        network_def[bad_name] = network_def.pop("helper")
+        network_def.get("front_man")["tools"] = [bad_name, TOOLBOX_TOOL, SERVED_NETWORK, MCP_SERVER]
+
+        result: dict[str, Any] | None = await self._after_agent(network_def)
+
+        self.assertEqual(
+            self._sent_back_to_model(result),
+            f"Errors detected:\n- {AgentNameGuard.agent_name_error(bad_name)}{FIX_REQUEST}",
+        )
 
     async def test_reports_every_problem_in_one_message(self) -> None:
         """

@@ -118,11 +118,19 @@ class FileSystemAgentNetworkPersistor(AgentNetworkPersistor):
         The network name is client input. A nested name (team/my_net) is fine; a name that climbs
         out of <output_path>/<subdirectory> ("../x") is refused, since the fallback read would hand
         that file's metadata upstream and the write would land outside the registries directory.
+        A name with a double quote, a backslash or a control character is refused too, see
+        _has_unwritable_character.
 
         :param file_reference: The raw network name, without subdirectory prefix or extension
         :return: <output_path>/<subdirectory>/<file_reference>.hocon
-        :raises ValueError: When the name resolves to a path outside <output_path>/<subdirectory>
+        :raises ValueError: When the name resolves to a path outside <output_path>/<subdirectory>,
+                or holds a character a saved network cannot hold
         """
+        if self._has_unwritable_character(file_reference):
+            raise ValueError(
+                f"Agent network name {file_reference!r} contains a double quote, a backslash or a control "
+                "character, which a saved network cannot hold"
+            )
         root: Path = Path(self.output_path) / self.subdirectory
         file_path: Path = Path(self.output_path) / f"{self.subdirectory}/{file_reference}.hocon"
         # resolve() folds ".." and follows symlinks on both sides, so a root that is itself a symlink
@@ -131,6 +139,28 @@ class FileSystemAgentNetworkPersistor(AgentNetworkPersistor):
         if not file_path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"Agent network name {file_reference!r} resolves outside {root}")
         return file_path
+
+    @staticmethod
+    def _has_unwritable_character(name: str) -> bool:
+        """
+        Tell whether a network name holds a character that async_persist cannot write into the manifest safely.
+
+        async_persist writes the name into the manifest as a double-quoted key. A double quote there would close the
+        key, and the rest of the name would be read as HOCON, so a ${...} would pull in an environment variable and
+        an include would read another file. A backslash would start an escape inside the key. Escaping these cannot
+        help, because pyhocon reads a key back without decoding escapes, so the key would no longer match the file
+        name. A raw line break inside the quotes does not parse, and the other control characters are refused with
+        it, since a file name has no use for them.
+
+        :param name: The raw network name
+        :return: True when the name holds a double quote, a backslash or a control character
+        """
+        for character in name:
+            code_point: int = ord(character)
+            # Code points below 0x20 are the C0 control characters, and 0x7F is DEL.
+            if character in ('"', "\\") or code_point < 0x20 or code_point == 0x7F:
+                return True
+        return False
 
     async def async_restore_metadata(self, file_reference: str) -> dict[str, Any] | None:
         """

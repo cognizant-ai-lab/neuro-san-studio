@@ -375,10 +375,17 @@ error message; the server log records the path and the reason
 - Does nothing more than return the definition on a turn that only loads a network (see `skip_designer` above):
 no validation, no save, no deploy, and no `agent_network_hocon_text`
 - Validates the network definition for structural and instruction errors; re-injects any errors as a human message so the agent can self-correct
+- Checks every agent name with the same rule the editor's tools apply (letters, digits, underscores and hyphens
+only), since a definition can also arrive whole in the request
 - Converts the `agent_network_definition` to HOCON format and either saves it to the local registries directory (file mode) or registers it as a temporary network (reservations mode)
 - Writes each agent's description and instructions between triple quotes, so a multi-line text keeps its lines
 in the file; a tab there reads back as spaces. A text with three double quotes, which triple quotes cannot hold,
-goes on one line as a double-quoted string, with `\n` for each line break, and reads back as written
+goes on one line as a double-quoted string, with `\n` for each line break, and reads back as written. The network
+name in the instructions prefix is written the same way
+- Writes each agent name and tool reference as a double-quoted string with its quotes, backslashes and line breaks
+escaped, so it reads back as written and a `${...}` in it is never looked up
+- In file mode, refuses a network name with a double quote, a backslash or a control character, since the name is
+also written into the manifest of generated networks as a double-quoted key, which cannot hold them
 - Writes the network's top-level `metadata` block from the `agent_network_metadata` sly data the client sent
 back, so the block survives a save the same way the definition and the name do: `description`, `tags` and any
 other key are written as sent, `sample_queries` is replaced only when `agent_network_query_generator` ran on

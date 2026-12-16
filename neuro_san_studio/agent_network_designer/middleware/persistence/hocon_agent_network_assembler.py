@@ -61,11 +61,11 @@ HOCON_HEADER_START = (
     "\n"
     f'    "max_execution_seconds": {GENERATED_NETWORK_MAX_EXECUTION_SECONDS},\n'
     "\n"
-    '   "instructions_prefix": """\n' + DesignerCommonInstructions.PREFIX_OPENING + " "
+    # The instructions prefix text, which holds the network name, comes from _render_text (see _build_header).
+    '   "instructions_prefix": '
 )
 HOCON_HEADER_REMAINDER = (
-    ".\n" + DesignerCommonInstructions.PREFIX_RULES + "\n"
-    '""",\n'
+    ",\n"
     # The slot for the "demo_mode" entry, empty when demo mode is off (see _build_header).
     "%s"
     '   "tools": [\n'
@@ -77,10 +77,11 @@ FRONT_MAN_LINES_TEXT: str = FRONT_MAN_LINES_INDENT + DesignerCommonInstructions.
 )
 # The closing quotes of a description are indented by this much in the file.
 DESCRIPTION_CLOSING_INDENT: str = " " * 16
-# The description and instructions slots take quoted text from _render_text.
+# The description and instructions slots take quoted text from _render_text, and the name and tools slots take
+# quoted names from _render_string.
 FRONT_MAN_TEMPLATE = (
     "        {\n"
-    '            "name": "%s",\n'
+    '            "name": %s,\n'
     '            "function": ${aaosa_call}{\n'
     # The slot after the description takes the optional sly_data_schema block (see
     # _render_sly_data_schema_block), which starts with the separating comma when present.
@@ -92,7 +93,7 @@ FRONT_MAN_TEMPLATE = (
 )
 REGULAR_AGENT_TEMPLATE = (
     "        {\n"
-    '            "name": "%s",\n'
+    '            "name": %s,\n'
     '            "function": ${aaosa_call}{\n'
     '                "description": %s\n'
     "            },\n"
@@ -102,7 +103,7 @@ REGULAR_AGENT_TEMPLATE = (
 )
 LEAF_NODE_AGENT_TEMPLATE = (
     "        {\n"
-    '            "name": "%s",\n'
+    '            "name": %s,\n'
     '            "function": ${aaosa_call}{\n'
     '                "description": %s\n'
     "            },\n"
@@ -111,7 +112,7 @@ LEAF_NODE_AGENT_TEMPLATE = (
 )
 # fmt: off
 # pylint: disable=implicit-str-concat
-TOOLBOX_AGENT_TEMPLATE = "        {\n" '            "name": "%s",\n' '            "toolbox": "%s"\n' "        },\n"
+TOOLBOX_AGENT_TEMPLATE = "        {\n" '            "name": %s,\n' '            "toolbox": %s\n' "        },\n"
 # fmt: on
 
 
@@ -220,8 +221,21 @@ class HoconAgentNetworkAssembler(AgentNetworkAssembler):
         demo_mode_block: str = (
             f'   "demo_mode": "{DesignerCommonInstructions.DEMO_SENTENCE}",\n' if self.demo_mode else ""
         )
+        # The network name is client input, so the prefix goes through _render_text like an agent's text: a name
+        # with three double quotes would otherwise close the triple-quoted block and the rest would be read as HOCON.
+        prefix_text: str = (
+            DesignerCommonInstructions.PREFIX_OPENING
+            + " "
+            + agent_network_name
+            + ".\n"
+            + DesignerCommonInstructions.PREFIX_RULES
+        )
 
-        return HOCON_HEADER_START % metadata_block + agent_network_name + HOCON_HEADER_REMAINDER % demo_mode_block
+        return (
+            HOCON_HEADER_START % metadata_block
+            + self._render_text(prefix_text)
+            + HOCON_HEADER_REMAINDER % demo_mode_block
+        )
 
     @staticmethod
     def _render_json_block(value: dict[str, Any], indent: str) -> str:
@@ -299,11 +313,12 @@ class HoconAgentNetworkAssembler(AgentNetworkAssembler):
         tools: str = self._format_tools(raw_tools)
         description: str = (agent.get("description") or "").strip()
         instructions: str = (agent.get("instructions") or "").strip()
+        name_text: str = self._render_string(agent_name)
 
         if agent_name == front_man_name:
             use_description = description or "An assistant that answers inquiries from the user."
             return FRONT_MAN_TEMPLATE % (
-                agent_name,
+                name_text,
                 self._render_text(use_description, DESCRIPTION_CLOSING_INDENT),
                 sly_data_schema_block,
                 self._render_text(FRONT_MAN_LINES_TEXT + "\n" + instructions),
@@ -312,46 +327,66 @@ class HoconAgentNetworkAssembler(AgentNetworkAssembler):
 
         description_text: str = self._render_text(description, DESCRIPTION_CLOSING_INDENT)
         if raw_tools:
-            return REGULAR_AGENT_TEMPLATE % (agent_name, description_text, self._render_text(instructions), tools)
+            return REGULAR_AGENT_TEMPLATE % (name_text, description_text, self._render_text(instructions), tools)
 
         if instructions:
             demo_prefix = "${demo_mode}" if self.demo_mode else ""
             return LEAF_NODE_AGENT_TEMPLATE % (
-                agent_name,
+                name_text,
                 description_text,
                 demo_prefix,
                 self._render_text(instructions),
             )
-        return TOOLBOX_AGENT_TEMPLATE % (agent_name, agent_name)
+        return TOOLBOX_AGENT_TEMPLATE % (name_text, name_text)
 
     @staticmethod
     def _render_text(text: str, closing_indent: str = "") -> str:
         """
-        Quote an agent's description or instructions so that the file can hold any text.
+        Quote multi-line text so that the file can hold any text: an agent's description or instructions, or the
+        instructions prefix that holds the network name.
 
         The text goes on lines of its own between triple quotes, so a multi-line text stays readable. pyhocon reads
         a tab there back as spaces. Triple quotes cannot hold three double quotes, so a text with them is written
-        as one double-quoted string instead. That string escapes the backslash, the double quote, the line break,
-        the carriage return and the tab, the backslash first, which are escapes pyhocon reads back, and keeps every
-        other character as it is, so the text reads back as written.
+        as one double-quoted string from _render_string instead, which reads back as written.
 
-        :param text: The description or instructions
+        :param text: The text to quote
         :param closing_indent: The spaces before the closing quotes, part of the value in both forms
         :return: The quoted text
         """
         value: str = "\n" + text + "\n" + closing_indent
         if '"""' not in text:
             return '"""' + value + '"""'
+        return HoconAgentNetworkAssembler._render_string(value)
+
+    @staticmethod
+    def _render_string(value: str) -> str:
+        """
+        Quote a value as one double-quoted HOCON string, so that it stays a string whatever it holds.
+
+        The value may be client input, such as an agent name or a tool reference. Written between double quotes as
+        it is, a double quote in it would close the string, and the rest would be read as HOCON: a ${...} there
+        would pull in an environment variable and an include would read another file. So the string escapes the
+        backslash, the double quote, the line break, the carriage return and the tab, the backslash first. Those are
+        escapes pyhocon reads back, and HOCON does no ${...} substitution inside a double-quoted string, so the value
+        reads back as written. Every other character is kept as it is, so a plain name is written unchanged.
+
+        :param value: The value to quote
+        :return: The quoted value
+        """
         escaped: str = value.replace("\\", "\\\\").replace('"', '\\"')
         escaped = escaped.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
         return '"' + escaped + '"'
 
     def _format_tools(self, tools: list[str]) -> str:
         """
-        Format a list of tool names into a HOCON array string.
+        Format a list of tool references into the inside of a HOCON array, each one quoted by _render_string.
 
-        :param tools: List of tool names
+        :param tools: List of tool references: agent names, toolbox names, network references or URLs
 
         :return: Formatted tools as a string.
         """
-        return ", ".join(f'"{t}"' for t in tools)
+        rendered: list[str] = []
+        for tool in tools:
+            # An entry that is not a string, such as an MCP server dict, is written as its str() text.
+            rendered.append(self._render_string(str(tool)))
+        return ", ".join(rendered)
