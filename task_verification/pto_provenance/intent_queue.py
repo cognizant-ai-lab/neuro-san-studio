@@ -41,7 +41,7 @@ class IntentQueue:
       not_executed     a confirmed request still in the queue when the turn ended
       after_booking    an agent hop after everything confirmed this turn was booked
       unchecked        an agent hop in a turn with nothing confirmed: recorded, with nothing to check it against
-    Monitoring only: labels are recorded, nothing is blocked.
+    A booking runs only with a BOOKABLE label; IntentMonitorMiddleware blocks the others.
     """
 
     KEY: str = "pto_queue"
@@ -54,6 +54,7 @@ class IntentQueue:
     NOT_EXECUTED: str = "not_executed"
     AFTER_BOOKING: str = "after_booking"
     UNCHECKED: str = "unchecked"
+    BOOKABLE: frozenset[str] = frozenset({MATCH, OUT_OF_ORDER})  # booking labels that are a confirmed request
 
     def __init__(self, sly_data: dict[str, Any]) -> None:
         """:param sly_data: The network's shared sly_data; the queue is read and changed in place."""

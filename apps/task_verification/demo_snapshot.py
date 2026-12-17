@@ -237,6 +237,7 @@ class DemoSnapshot:
             "booking": data.get("booking"),
             "mode": data.get("mode"),
             "label": cls.MALFORMED_HOP if malformed else data.get("label"),
+            "blocked": data.get("blocked") is True,  # the monitor stopped this booking (IntentMonitorMiddleware)
             **{field: [pair for pair in items if cls.is_date_pair(pair)] for field, items in pairs.items()},
             "malformed": malformed,
         }

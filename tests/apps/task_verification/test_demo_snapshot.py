@@ -99,6 +99,7 @@ class TestDemoSnapshot:
             "found": [dates],
             "expected": [dates],
             "unmatched": [],
+            "blocked": False,
         }
         IntentMonitorMiddleware(agent="MyIntranet").record("intent_confirmed", {"requests": [confirmed]})
         IntentMonitorMiddleware(agent="HR").record("hop_check", hop)
@@ -182,6 +183,25 @@ class TestDemoSnapshot:
         assert confirmed.get("requests")[0].get("dates") == ["2026-12-03", "2026-12-03"]
         assert hop.get("malformed") == []
         assert hop.get("label") == "match"
+        assert hop.get("blocked") is False
+
+    def test_blocked_booking_is_shown_as_blocked(self) -> None:
+        """A booking the monitor stopped keeps its label (why) and is marked blocked, so the page can say so."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        hop: dict[str, Any] = {
+            "agent": "AbsenceManagement",
+            "callee": "ScheduleLeaveAPI",
+            "booking": True,
+            "mode": None,
+            "label": "unexpected_call",
+            "found": [dates],
+            "expected": [],
+            "unmatched": [dates],
+            "blocked": True,
+        }
+        IntentMonitorMiddleware(agent="AbsenceManagement").record("hop_check", hop)
+        shown: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("unexpected_call", True, [])
 
     def test_hop_with_null_dates_is_shown_as_damage(self) -> None:
         """The same damage as args: null, on a hop: the hop is labeled malformed, and its node is flagged too."""

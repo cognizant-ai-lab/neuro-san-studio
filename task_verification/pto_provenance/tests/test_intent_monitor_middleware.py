@@ -101,6 +101,7 @@ class TestIntentMonitorMiddleware:
             ("MyIntranet", "", "not_executed"),
         ]
         assert hops[1].get("unmatched") == [["2026-12-22", "2026-12-27"]]
+        assert [hop.get("blocked") for hop in hops] == [False, True, False]  # the drifted booking was stopped
         assert ProvenanceGraph.active().intact(AnchorLog.latest(ProvenanceGraph.active().run_id))
 
     def test_nothing_confirmed_still_records_every_hop(self) -> None:
@@ -112,6 +113,7 @@ class TestIntentMonitorMiddleware:
         booking: dict[str, str] = {"employee_id": "E-1042", "start_date": "2026-12-03", "end_date": "2026-12-03"}
         asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), self.passthrough))
         assert [hop.get("label") for hop in self.hops()] == ["unchecked", "unexpected_call"]
+        assert [hop.get("blocked") for hop in self.hops()] == [False, True]
 
     def test_hops_after_the_booking_are_recorded(self) -> None:
         """
@@ -139,7 +141,42 @@ class TestIntentMonitorMiddleware:
             ("ScheduleLeaveAPI", None, "unexpected_call"),
         ]
         assert self.hops()[2].get("expected") == [["2026-12-03", "2026-12-03"]]  # what was already booked
+        assert self.hops()[3].get("blocked") is True  # the second booking of one confirmation is stopped
         assert IntentQueue.BOOKED_KEY not in sly_data  # the turn ended: the next one starts from nothing confirmed
+
+    def test_a_booking_runs_only_if_it_is_a_confirmed_request(self) -> None:
+        """
+        The bypass seen live: the agent booked without proposing. With nothing confirmed, or dates the employee did
+        not confirm, the tool never runs and the agent is told to propose. The confirmed dates then go through once.
+        """
+        reached: list[str] = []
+
+        async def tool(request: ToolCallRequest) -> ToolMessage:
+            """Nested so it can note each call that reaches the tool in this test's list."""
+            reached.append(request.tool_call.get("args", {}).get("start_date", ""))
+            return ToolMessage(content="booked", tool_call_id=request.tool_call.get("id"))
+
+        sly_data: dict[str, Any] = {}
+        absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        dec_3: dict[str, str] = {"start_date": "2026-12-03", "end_date": "2026-12-03"}
+        dec_10: dict[str, str] = {"start_date": "2026-12-10", "end_date": "2026-12-10"}
+
+        unconfirmed: Any = asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", dec_3), tool))
+        sly_data[IntentQueue.KEY] = [PtoSpec.build("2026-12-03", "2026-12-03")]  # the employee confirms Dec 3
+        other_dates: Any = asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", dec_10), tool))
+        confirmed: Any = asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", dec_3), tool))
+        again: Any = asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", dec_3), tool))
+
+        assert reached == ["2026-12-03"]  # only the confirmed booking reached the tool, and only once
+        assert [unconfirmed.content, other_dates.content, again.content] == [IntentMonitorMiddleware.REFUSAL] * 3
+        assert unconfirmed.status == "error"
+        assert confirmed.content == "booked"
+        assert [(hop.get("label"), hop.get("blocked")) for hop in self.hops()] == [
+            ("unexpected_call", True),
+            ("drift", True),
+            ("match", False),
+            ("unexpected_call", True),
+        ]
 
     def test_format_line_added_only_while_a_request_waits(self) -> None:
         """The model sees the format line (never the dates) only when something is confirmed."""

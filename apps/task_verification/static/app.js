@@ -781,6 +781,9 @@ class VerifierPage {
         } else {
             detail = this.esc(pairs(entry.found));
         }
+        if (entry.blocked) {
+            detail += ` <span class="wrong">· blocked, not booked</span>`;
+        }
         return `<li class="hop ${tone}"><span class="hop-time">${this.esc(this.time(entry.time))}</span>`
             + `<span class="hop-route">${this.esc(route)}<small>${this.esc(kind)}</small></span>`
             + `<span class="hop-dates">${detail}</span>`

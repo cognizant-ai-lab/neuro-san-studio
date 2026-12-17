@@ -22,7 +22,8 @@
 #     client sends the confirmed request text back in sly_data ("pto_queue"); MyIntranet's allow.to_upstream lets the
 #     proposal ("pending_specs") reach the client. The LLMs never see sly_data.
 #   - IntentMonitorMiddleware on MyIntranet, HR and AbsenceManagement labels every hop (match, drift, ...) against the
-#     confirmed requests and records it in the provenance graph. Monitoring only: nothing is blocked.
+#     confirmed requests and records it in the provenance graph. It blocks a booking that is not a confirmed
+#     request (the confirmation is in sly_data, which the agents never see), so skipping ProposeLeave books nothing.
 #   - The employee is the one signed in to the client, sent in sly_data ("employee_id"), not chosen by the agent:
 #     ScheduleLeaveAPI has no employee_id parameter, and ScheduleLeaveAPI and ProvenanceMiddleware both take the
 #     employee from sly_data (SchedulePto.request). This closes pto_network's "the employee comes from the agent" gap.

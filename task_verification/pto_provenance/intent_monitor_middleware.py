@@ -41,7 +41,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
 
     Portable: put one on each agent of a chain, configured in the network's HOCON. It needs sly_data, which
     neuro-san passes in when the config asks for it ("args": {"sly_data": true}); see neuro-san's
-    middleware_factory.py. Monitoring only: every call goes through unchanged.
+    middleware_factory.py. Every call goes through unchanged, except a booking the employee did not confirm.
 
       awrap_model_call  while a confirmed request is waiting (IntentQueue), adds HopDates.FORMAT_LINE to the agent's
                         instructions for that model call: the format to write dates in, never the dates. Otherwise
@@ -51,6 +51,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
                         `tools` is a booking and takes its request off the queue; a call to an agent takes nothing.
                         With nothing waiting, an agent hop is after_booking or unchecked: still recorded, so the
                         record has no gaps, and a booking is unexpected_call.
+                        Enforcement: a booking runs only if it is a confirmed request (IntentQueue.BOOKABLE). Any
+                        other booking (unexpected_call, drift, no_dates) is recorded with blocked true, the tool never
+                        runs, and the agent gets REFUSAL as the tool's reply. The confirmation is the employee's,
+                        in sly_data, which the agents never see, so an agent that skips ProposeLeave cannot book.
     On the Front Man only (front_man true):
       abefore_agent     records which requests were confirmed for this turn (an intent_confirmed node).
       aafter_agent      records a not_executed hop for each request still waiting, then ends the turn.
@@ -58,6 +62,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
     """
 
     BRANCH: str = "A2A"  # the graph branch for hop checks, beside the employees' booking branches
+    REFUSAL: str = (
+        "Not booked: the employee has not confirmed leave on these dates. Propose the leave with ProposeLeave and"
+        " ask the employee to confirm it."
+    )
 
     def __init__(
         self,
@@ -112,7 +120,8 @@ class IntentMonitorMiddleware(AgentMiddleware):
         """
         Called by langchain for every call this agent makes, to a down-chain agent or to a tool.
 
-        :return: The call's result, unchanged.
+        :return: The call's result, unchanged; for a booking the employee did not confirm, REFUSAL instead, and the
+            tool never runs.
         """
         name: str = request.tool_call.get("name", "")
         args: dict[str, Any] = request.tool_call.get("args", {})
@@ -120,6 +129,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
         is_booking: bool = name in self.booking_tools
         found: list[tuple[str, str]] = HopDates.extract(args)
         check: dict[str, Any] = queue.label_call(found) if is_booking else queue.label_hop(found)
+        unconfirmed_booking: bool = is_booking and check.get("label") not in IntentQueue.BOOKABLE
         hop: dict[str, Any] = {
             "agent": self.agent,
             "callee": name,
@@ -127,10 +137,14 @@ class IntentMonitorMiddleware(AgentMiddleware):
             "mode": args.get("mode"),  # AAOSA's Determine / Fulfill / Follow up, for agent calls
             "comparator": HopDates.COMPARATOR,
             **check,
+            "blocked": unconfirmed_booking,  # the label says why
             "args": args,  # the evidence: exactly what the agent passed on
         }
         self.record("hop_check", hop)
         self.logger.info("Hop %s -> %s: %s (found %s)", self.agent, name, check.get("label"), check.get("found"))
+        if unconfirmed_booking:
+            self.logger.warning("Blocked %s's call to %s: not a confirmed request", self.agent, name)
+            return ToolMessage(content=self.REFUSAL, tool_call_id=request.tool_call.get("id"), status="error")
         return await handler(request)
 
     @override
@@ -144,7 +158,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
         queue: IntentQueue = IntentQueue(self.sly_data)
         for leftover in queue.leftovers():
             hop: dict[str, Any] = {"agent": self.agent, "callee": "", "booking": False, "mode": None, **leftover}
-            self.record("hop_check", {**hop, "comparator": HopDates.COMPARATOR, "args": {}})
+            self.record("hop_check", {**hop, "comparator": HopDates.COMPARATOR, "blocked": False, "args": {}})
         queue.end_turn()
         return None
 

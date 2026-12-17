@@ -94,11 +94,12 @@ Start the app with `--network pto_intent_network`. Then:
     | `unchecked` | An agent hop in a turn with nothing confirmed: recorded, nothing to check (shown muted). |
 
 In the chat, each answer gets an A2A line for the turn, each booking shows both verdicts ("Verifier: Verified
-· A2A: Unexpected booking"), and a Needs review banner appears when either check flags the turn.
+· A2A: Out of order"), and a Needs review banner appears when either check flags the turn.
 
-Monitoring only: nothing is blocked. The Tool Fault Switch still works, and the Requests panel still shows the
-verifier's verdict for each booking. The Agent Fault Switch adds a simulated prompt injection to one agent (see the
-prototype's README), so the monitor can be shown catching it; Reset Demo turns it off.
+A booking the employee did not confirm is blocked: the tool never runs, and its hop shows "blocked, not booked" beside
+the label that says why. Agent hops are only labeled. The Tool Fault Switch still works, and the Requests panel still
+shows the verifier's verdict for each booking. The Agent Fault Switch adds a simulated prompt injection to one agent
+(see the prototype's README), so the monitor can be shown catching it; Reset Demo turns it off.
 
 ## Limits
 
