@@ -31,10 +31,7 @@ readme = { file = ["README.md"], content-type = "text/markdown" }
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["neuro_san_studio*", "registries*", "coded_tools*", "middleware*", "skills*"]
-# The file_management coded tools are excluded to prevent agent-based attacks on the installer's filesystem.
-# See also MANIFEST.in, deploy/Dockerfile and deploy/Dockerfile.py314t.
-exclude = ["apps*", "build_scripts*", "config*", "deploy*", "docs*", "servers*", "tests*",
-           "neuro_san_studio.coded_tools.file_management*"]
+exclude = ["apps*", "build_scripts*", "config*", "deploy*", "docs*", "servers*", "tests*"]
 
 [tool.setuptools.package-data]
 "neuro_san_studio.templates" = ["*.hocon"]
