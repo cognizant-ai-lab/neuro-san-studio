@@ -253,7 +253,6 @@ ENV PATH="${VENV_DIR}/bin:${PATH}"
 #       - its own code, including the validation of designed networks, in ./neuro_san_studio
 # The file_management coded tools are excluded to prevent agent-based attacks on the container's filesystem
 # The anthropic_code_execution coded tool is excluded because it writes downloaded files to the local filesystem
-# The copyist coded tool is excluded because it is not part of any distribution.
 # The experimental/copy_cat network will specifically fail in this container. This is on purpose.
 COPY --exclude=coded_tools/file_management \
      --exclude=coded_tools/anthropic_code_execution.py \
