@@ -31,7 +31,10 @@ readme = { file = ["README.md"], content-type = "text/markdown" }
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["neuro_san_studio*", "registries*", "coded_tools*", "middleware*", "skills*"]
-exclude = ["apps*", "build_scripts*", "config*", "deploy*", "docs*", "servers*", "tests*"]
+# The file_management coded tools are excluded to prevent agent-based attacks on the installer's filesystem.
+# See also MANIFEST.in, deploy/Dockerfile and deploy/Dockerfile.py314t.
+exclude = ["apps*", "build_scripts*", "config*", "deploy*", "docs*", "servers*", "tests*",
+           "neuro_san_studio.coded_tools.file_management*"]
 
 [tool.setuptools.package-data]
 "neuro_san_studio.templates" = ["*.hocon"]
@@ -43,6 +46,12 @@ exclude = ["apps*", "build_scripts*", "config*", "deploy*", "docs*", "servers*",
 "coded_tools" = ["**/*.py"]
 "middleware" = ["**/*.py"]
 "skills" = ["**/*.md", "**/*.py"]
+
+[tool.setuptools.exclude-package-data]
+# copyist.py is not part of any distribution. The "coded_tools" glob above would otherwise
+# pick it up as data. Patterns are matched relative to the package that declares the glob.
+# See ExcludingBuildPy in setup.py for the matching module exclusion and MANIFEST.in for the sdist.
+"coded_tools" = ["experimental/copy_cat/copyist.py"]
 
 [tool.setuptools_scm]
 fallback_version = "0.0.0"

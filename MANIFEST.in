@@ -1,0 +1,14 @@
+# copyist.py is not part of any distribution, so the experimental/copy_cat network
+# will specifically fail when installed from a package. This is on purpose.
+# The wheel counterpart of this exclusion is in setup.py and pyproject.toml.
+exclude coded_tools/experimental/copy_cat/copyist.py
+exclude tests/coded_tools/experimental/copy_cat/test_copyist.py
+
+# The file_management coded tools are excluded to prevent agent-based attacks on the installer's filesystem.
+# The wheel counterpart of this exclusion is in pyproject.toml.
+prune neuro_san_studio/coded_tools/file_management
+prune tests/neuro_san_studio/coded_tools/file_management
+
+# The anthropic_code_execution coded tool is excluded because it writes downloaded files to the local filesystem.
+# The wheel counterpart of this exclusion is in setup.py.
+exclude neuro_san_studio/coded_tools/anthropic_code_execution.py
