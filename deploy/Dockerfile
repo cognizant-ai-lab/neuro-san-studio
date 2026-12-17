@@ -116,11 +116,15 @@ COPY --from=builder /install /usr/local
 #       - its own code, including the validation of designed networks, in ./neuro_san_studio
 # The file_management coded tools are excluded to prevent agent-based attacks on the container's filesystem
 # The anthropic_code_execution coded tool is excluded because it writes downloaded files to the local filesystem
+# The copyist coded tool is excluded because it is not part of any distribution.
+# The experimental/copy_cat network will specifically fail in this container. This is on purpose.
 COPY --exclude=coded_tools/file_management \
      --exclude=coded_tools/anthropic_code_execution.py \
      ./neuro_san_studio ${APP_SOURCE}/neuro_san_studio
 COPY ./registries ${APP_SOURCE}/registries
-COPY --exclude=file_management ./coded_tool[s] ${APP_SOURCE}/coded_tools
+COPY --exclude=file_management \
+     --exclude=experimental/copy_cat/copyist.py \
+     ./coded_tool[s] ${APP_SOURCE}/coded_tools
 COPY ./middleware ${APP_SOURCE}/middleware
 # The skills directory holds local skill packages (each containing a SKILL.md
 # and any supporting resources) that are loaded at runtime by the
