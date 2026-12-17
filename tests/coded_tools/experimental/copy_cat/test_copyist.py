@@ -89,3 +89,27 @@ class TestCopyist(IsolatedAsyncioTestCase):
 
         self.assertEqual(result, "No activation_capsule available to call the temporary agent.")
         self.assertEqual(wait_for_one.await_count, 0)
+
+    async def test_agent_name_outside_registries_is_rejected(self) -> None:
+        """
+        An agent name that points outside of the registries directory gives a message,
+        and no file is read and no reservation is made.
+        """
+        bad_names: list[str] = ["../../../etc/passwd", "/tmp/evil", "basic/../../outside"]
+
+        # Each bad name must be rejected before a restore or a reservation.
+        bad_name: str
+        for bad_name in bad_names:
+            with self.subTest(bad_name=bad_name):
+                restore: MagicMock = MagicMock()
+                wait_for_one: AsyncMock = AsyncMock()
+                with (
+                    patch.object(AgentNetworkRestorer, "restore", new=restore),
+                    patch.object(ReservationUtil, "wait_for_one", new=wait_for_one),
+                    self.assertLogs("Copyist", level="ERROR"),
+                ):
+                    result: str = await Copyist().async_invoke({"agent_name": bad_name}, {})
+
+                self.assertIn("is not in the registries directory", result)
+                self.assertEqual(restore.call_count, 0)
+                self.assertEqual(wait_for_one.await_count, 0)
