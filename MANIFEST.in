@@ -1,7 +1,3 @@
-# The top-level tests are not part of any distribution.
-# The wheel counterpart of this exclusion is in pyproject.toml.
-prune tests
-
 # These files are left out of the sdist, and so out of the wheel that python -m build makes from it.
 # The container counterpart of these exclusions is in deploy/Dockerfile and deploy/Dockerfile.py314t.
 #
