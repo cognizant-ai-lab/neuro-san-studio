@@ -155,8 +155,8 @@ If the call_text argument is given, the temporary network will be immediately ca
                 }
             },
             # copyist.py is excluded from the container images built by deploy/Dockerfile and
-            # deploy/Dockerfile.py314t, and from the Python package distributions (see setup.py,
-            # pyproject.toml and MANIFEST.in). This network works from a neuro-san-studio repo checkout,
+            # deploy/Dockerfile.py314t, and from the Python package distributions (see MANIFEST.in).
+            # This network works from a neuro-san-studio repo checkout,
             # but will specifically fail when used from one of those containers or packages. This is on purpose.
             "class": "copyist.Copyist",
             "allow": {
