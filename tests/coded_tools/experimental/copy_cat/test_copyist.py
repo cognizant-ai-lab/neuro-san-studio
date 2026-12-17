@@ -103,10 +103,16 @@ class TestCopyist(IsolatedAsyncioTestCase):
             patch.object(FileOfClass, "get_file_in_basis", side_effect=ValueError("not under basis")),
             patch.object(AgentNetworkRestorer, "restore", new=restore),
             patch.object(ReservationUtil, "wait_for_one", new=wait_for_one),
-            self.assertLogs("Copyist", level="ERROR"),
+            self.assertLogs("Copyist", level="ERROR") as logs,
         ):
             result: str = await Copyist().async_invoke({"agent_name": "../outside"}, {})
 
         self.assertEqual(result, "Agent ../outside.hocon is not in the registries directory.")
         self.assertEqual(restore.call_count, 0)
+        # The log names the class and the bad file, but gives no reason or exception text.
+        log_text: str = "\n".join(logs.output)
+        self.assertIn("Copyist", log_text)
+        self.assertIn("../outside.hocon", log_text)
+        self.assertNotIn("not under basis", log_text)
+        self.assertNotIn("registries directory", log_text)
         self.assertEqual(wait_for_one.await_count, 0)
