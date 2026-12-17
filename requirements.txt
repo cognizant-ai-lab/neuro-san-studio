@@ -1,6 +1,6 @@
 # Neuro SAN
 leaf-common>=1.5.3
-neuro-san==0.7.30
+neuro-san==0.7.31
 nsflow==0.7.6
 
 # For config parsing
