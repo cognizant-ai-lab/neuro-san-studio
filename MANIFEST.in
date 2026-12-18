@@ -1,0 +1,9 @@
+# These files are left out of the sdist, and so out of the wheel that python -m build makes from it.
+# The container counterpart of these exclusions is in deploy/Dockerfile and deploy/Dockerfile.py314t.
+#
+# copyist.py: the experimental/copy_cat network will specifically fail when installed from a package.
+# This is on purpose.
+exclude coded_tools/experimental/copy_cat/copyist.py
+
+# anthropic_code_execution.py: excluded because it writes downloaded files to the local filesystem.
+exclude neuro_san_studio/coded_tools/anthropic_code_execution.py
