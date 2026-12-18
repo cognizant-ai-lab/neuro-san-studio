@@ -53,11 +53,41 @@ class TestIntentQueue:
         assert queue.label_hop(HopDates.extract({"inquiry": "Book Dec 22 to Dec 26"})).get("label") == "no_dates"
 
     def test_booking_in_line_matches_and_is_taken_off(self) -> None:
-        """A booking of the next request in line: match, and it leaves the queue."""
+        """A booking of the next request in line: match, and it moves from the queue to the turn's bookings."""
         queue, sly_data = self.queue(self.DEC, self.JAN)
         check: dict[str, Any] = queue.label_call(
             HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"})
         )
+        assert check.get("label") == IntentQueue.MATCH
+        assert check.get("expected") == [["2026-12-22", "2026-12-26"], ["2027-01-05", "2027-01-05"]]
+        assert check.get("unmatched") == []
+        assert sly_data.get(IntentQueue.KEY) == [self.JAN]
+        assert sly_data.get(IntentQueue.BOOKED_KEY) == [self.DEC]
+
+    def test_booking_without_dates_is_not_bookable(self) -> None:
+        """A booking whose dates cannot be read is no_dates, books nothing off the queue, and would be blocked."""
+        queue, sly_data = self.queue(self.DEC)
+        check: dict[str, Any] = queue.label_call(HopDates.extract({"start_date": "2026-12-22"}))
+        assert check.get("label") == IntentQueue.NO_DATES
+        assert check.get("label") not in IntentQueue.BOOKABLE
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]
+        assert IntentQueue.BOOKED_KEY not in sly_data
+
+    def test_same_dates_confirmed_twice_allow_two_bookings(self) -> None:
+        """Each confirmation pays for one booking: two confirmations of the same dates allow two, and no third."""
+        queue, sly_data = self.queue(self.DEC, self.DEC)
+        dates: list[tuple[str, str]] = [("2026-12-22", "2026-12-26")]
+        assert queue.label_call(dates).get("label") == IntentQueue.MATCH
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]
+        assert queue.label_call(dates).get("label") == IntentQueue.MATCH
+        assert sly_data.get(IntentQueue.KEY) == []
+        assert queue.label_call(dates).get("label") == IntentQueue.UNEXPECTED_CALL
+        assert sly_data.get(IntentQueue.BOOKED_KEY) == [self.DEC, self.DEC]
+
+    def test_booking_is_judged_on_its_first_dates_only(self) -> None:
+        """A call that carries two date pairs books the first: only that request leaves the queue."""
+        queue, sly_data = self.queue(self.DEC, self.JAN)
+        check: dict[str, Any] = queue.label_call([("2026-12-22", "2026-12-26"), ("2027-01-05", "2027-01-05")])
         assert check.get("label") == IntentQueue.MATCH
         assert sly_data.get(IntentQueue.KEY) == [self.JAN]
 
@@ -77,6 +107,7 @@ class TestIntentQueue:
             HopDates.extract({"start_date": "2026-12-23", "end_date": "2026-12-26"})
         )
         assert check.get("label") == IntentQueue.DRIFT
+        assert check.get("unmatched") == [["2026-12-23", "2026-12-26"]]
         assert sly_data.get(IntentQueue.KEY) == [self.DEC]
         assert [left.get("label") for left in queue.leftovers()] == [IntentQueue.NOT_EXECUTED]
 
@@ -87,6 +118,7 @@ class TestIntentQueue:
             HopDates.extract({"start_date": "2026-12-22", "end_date": "2026-12-26"})
         )
         assert check.get("label") == IntentQueue.UNEXPECTED_CALL
+        assert check.get("unmatched") == [["2026-12-22", "2026-12-26"]]
 
     def test_agent_hop_with_nothing_confirmed_is_unchecked(self) -> None:
         """An ordinary turn: the hop is recorded, with nothing to check it against."""
