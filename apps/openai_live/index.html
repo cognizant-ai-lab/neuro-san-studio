@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Neuro-SAN Studio Voice Demo</title>
+    <style>
+        body { max-width: 36rem; margin: 4rem auto; padding: 0 1.25rem; font: 1rem/1.6 system-ui, sans-serif; }
+        button { font: inherit; padding: 0.4rem 0.9rem; margin: 0 0.5rem 0.5rem 0; }
+        audio { width: 100%; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Voice demo</h1>
+        <button id="start">Start conversation</button>
+        <button id="stop" disabled>End conversation</button>
+        <p id="status" role="status">Ready. Start a conversation to use your microphone.</p>
+        <audio id="playback" controls autoplay aria-label="Assistant audio"></audio>
+        <h2>Tool activity</h2>
+        <p id="tool-activity" role="status">None yet.</p>
+    </main>
+    <script type="module">
+        const start = document.getElementById("start");
+        const stop = document.getElementById("stop");
+        const status = document.getElementById("status");
+        const playback = document.getElementById("playback");
+        const toolActivity = document.getElementById("tool-activity");
+        const toolLabels = new Map([
+            ["get_current_time", "Current time"],
+            ["get_demo_order_status", "Demo order status"],
+            ["ask_neuro_san", "Ask Neuro-SAN"],
+        ]);
+        let activeCall = null;
+
+        function finish(call, message) {
+            if (activeCall !== call) return;
+            activeCall = null;
+            clearTimeout(call.timeout);
+            call.abort.abort();
+            call.microphone?.getTracks().forEach(track => track.stop());
+            call.peer.close();
+            playback.srcObject = null;
+            status.textContent = message;
+            start.disabled = false;
+            stop.disabled = true;
+        }
+
+        function waitForIce(peer, signal) {
+            signal.throwIfAborted();
+            if (peer.iceGatheringState === "complete") return Promise.resolve();
+
+            return new Promise((resolve, reject) => {
+                const check = () => {
+                    if (peer.iceGatheringState !== "complete") return;
+                    peer.removeEventListener("icegatheringstatechange", check);
+                    signal.removeEventListener("abort", cancel);
+                    resolve();
+                };
+                const cancel = () => {
+                    peer.removeEventListener("icegatheringstatechange", check);
+                    reject(signal.reason);
+                };
+                signal.addEventListener("abort", cancel, { once: true });
+                peer.addEventListener("icegatheringstatechange", check);
+                check();
+            });
+        }
+
+        function toolLabel(item) {
+            const label = toolLabels.get(item.name);
+            if (item.name !== "ask_neuro_san") return label;
+
+            try {
+                const network = JSON.parse(item.arguments)?.network;
+                return typeof network === "string" ? `${label} (${network})` : label;
+            } catch {
+                return label;
+            }
+        }
+
+        function showToolActivity(call) {
+            const activity = Array.from(call.toolCalls.values()).join(" • ");
+            if (toolActivity.textContent !== activity) toolActivity.textContent = activity;
+        }
+
+        async function checkNetworkResults(call) {
+            if (activeCall !== call) return;
+            try {
+                const url = `/api/session/${encodeURIComponent(call.sessionId)}/network-results`;
+                const response = await fetch(url, { signal: call.abort.signal });
+                if (!response.ok) throw new Error("Could not check Neuro-SAN results.");
+                const results = await response.json();
+                if (activeCall !== call) return;
+                for (const [callId, network] of Object.entries(results)) {
+                    if (!call.pendingNetworkCalls.delete(callId)) continue;
+                    const label = network ? `${network} returned an answer` : `${call.toolCalls.get(callId)} failed`;
+                    call.toolCalls.set(callId, label);
+                }
+            } catch {
+                if (activeCall !== call) return;
+                for (const callId of call.pendingNetworkCalls) {
+                    call.toolCalls.set(callId, `${call.toolCalls.get(callId)} result unavailable`);
+                }
+                call.pendingNetworkCalls.clear();
+            }
+            showToolActivity(call);
+            if (call.pendingNetworkCalls.size) setTimeout(() => checkNetworkResults(call), 750);
+        }
+
+        function onEvent(call, message) {
+            if (activeCall !== call) return;
+            const event = JSON.parse(message.data);
+            if (event.type === "session.started") {
+                clearTimeout(call.timeout);
+                stop.disabled = false;
+                status.textContent = "Connected. Ask about the time, a demo order, or a Neuro-SAN network.";
+            } else if (event.type === "session.closed") {
+                finish(call, "Conversation ended.");
+            } else if (event.type === "error") {
+                finish(call, "GPT-Live reported a session error. Start a new conversation to retry.");
+            } else if (event.type === "response.event" && event.event?.type === "response.output_item.done") {
+                const item = event.event.item;
+                const label = item?.type === "function_call" ? toolLabel(item) : undefined;
+                if (label && !call.toolCalls.has(item.call_id)) {
+                    call.toolCalls.set(item.call_id, label);
+                    showToolActivity(call);
+                    if (item.name === "ask_neuro_san") {
+                        const firstPending = !call.pendingNetworkCalls.size;
+                        call.pendingNetworkCalls.add(item.call_id);
+                        if (firstPending) void checkNetworkResults(call);
+                    }
+                }
+            }
+        }
+
+        async function connect() {
+            start.disabled = true;
+            status.textContent = "Waiting for microphone permission…";
+            toolActivity.textContent = "None yet.";
+            let call;
+            try {
+                const peer = new RTCPeerConnection();
+                call = { peer, abort: new AbortController(), toolCalls: new Map(), pendingNetworkCalls: new Set() };
+                activeCall = call;
+                peer.addEventListener("track", ({ track }) => {
+                    if (activeCall !== call) return;
+                    playback.srcObject = new MediaStream([track]);
+                });
+                peer.addEventListener("connectionstatechange", () => {
+                    if (["disconnected", "failed"].includes(peer.connectionState)) {
+                        finish(call, "Connection lost. Start a new conversation to retry.");
+                    }
+                });
+
+                call.microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+                if (activeCall !== call) {
+                    call.microphone.getTracks().forEach(track => track.stop());
+                    return;
+                }
+                for (const track of call.microphone.getAudioTracks()) peer.addTrack(track, call.microphone);
+                status.textContent = "Connecting to GPT-Live…";
+                call.timeout = setTimeout(() => finish(call, "Connection timed out."), 35000);
+                call.events = peer.createDataChannel("oai-events");
+                call.events.addEventListener("message", message => onEvent(call, message));
+                call.events.addEventListener("close", () => finish(call, "Connection closed before confirmation."));
+
+                await peer.setLocalDescription(await peer.createOffer());
+                await waitForIce(peer, call.abort.signal);
+                const response = await fetch("/api/session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sdp: peer.localDescription.sdp }),
+                    signal: call.abort.signal,
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error ?? "Could not start a Live session.");
+                call.sessionId = result.session.id;
+                // The HTTP exchange starts the session. The data channel then receives session.started.
+                await peer.setRemoteDescription({ type: "answer", sdp: result.transport.sdp });
+            } catch (error) {
+                const message = error.name === "NotAllowedError"
+                    ? "Microphone permission was denied. Allow access and try again."
+                    : error.message;
+                if (call) {
+                    finish(call, message);
+                } else {
+                    status.textContent = message;
+                    start.disabled = false;
+                }
+            }
+        }
+
+        start.addEventListener("click", connect);
+        stop.addEventListener("click", () => {
+            const call = activeCall;
+            if (call?.events.readyState !== "open") return;
+            stop.disabled = true;
+            status.textContent = "Ending conversation…";
+            call.events.send(JSON.stringify({ type: "session.close" }));
+            call.timeout = setTimeout(() => finish(call, "Timed out waiting for the session to close."), 15000);
+        });
+    </script>
+</body>
+</html>
