@@ -31,9 +31,7 @@ Tell her I got her number and I need to make her mine.
         ]
     },
 
-    "llm_config": {
-        "model_name": "gpt-5.2"
-    },
+    include "config/llm_config.hocon",
     "tools": [
         # This first agent definition is regarded as the "Front Man", which
         # does all the talking to the outside world/client.
