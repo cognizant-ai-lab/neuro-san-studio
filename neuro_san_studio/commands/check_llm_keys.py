@@ -151,6 +151,10 @@ class EnvValidator:
             (len(v) >= KeyLength.MINIMUM.value),
             f"FXMacroData API keys should be at least {KeyLength.MINIMUM.value} characters",
         ),
+        "SERPAPI_API_KEY": lambda v: (
+            (len(v) >= KeyLength.MINIMUM.value),
+            f"SerpApi API keys should be at least {KeyLength.MINIMUM.value} characters",
+        ),
         "SERPLY_API_KEY": lambda v: (
             (len(v) >= KeyLength.MINIMUM.value),
             f"Serply API keys should be at least {KeyLength.MINIMUM.value} characters",

@@ -323,6 +323,29 @@ class TestIntegrationTestHocons(TestCase, FailFastParamMixin):
         # include the file basis implied by the __file__ and path_to_basis above.
         self.DYNAMIC.one_test_hocon(self, test_name, test_hocon)
 
+    # Not marked "integration": the network needs SERPAPI_API_KEY and is disabled in the manifest.
+    # Run with: pytest -s -m "integration_tools_serpapi"
+    @parameterized.expand(
+        DynamicHoconUnitTests.from_hocon_list(
+            [
+                "tools/serpapi_search/most_cited_rag_papers.hocon",
+                # List more hocon files as they become available here.
+            ]
+        ),
+        skip_on_empty=True,
+    )
+    @pytest.mark.integration_tools_serpapi
+    def test_hocon_tools_serpapi(self, test_name: str, test_hocon: str):
+        """
+        Test method for a single parameterized test case specified by a hocon file.
+        Arguments to this method are given by the iteration that happens as a result
+        of the magic of the @parameterized.expand annotation above.
+
+        :param test_name: The name of a single test.
+        :param test_hocon: The hocon file of a single data-driven test case.
+        """
+        self.DYNAMIC.one_test_hocon(self, test_name, test_hocon)
+
     @parameterized.expand(
         DynamicHoconUnitTests.from_hocon_list(
             [
