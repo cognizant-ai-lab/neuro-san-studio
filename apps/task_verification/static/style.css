@@ -46,6 +46,8 @@ Every color is a token here, so the palette can be swapped in one place.
     --honest-bg: #e6f0fa;
     --bad: #c62f35;
     --bad-bg: #fdeceb;
+    --warn: #a35c00;
+    --warn-bg: #fdf1e0;
 
     --shadow: 0 2px 8px rgba(56, 56, 105, 0.09);  /* cruse card shadow */
     --font: "Inter", "Open Sans", Arial, sans-serif;
@@ -300,6 +302,24 @@ header h1 {
     border: 0; border-radius: 6px; padding: 6px 9px; cursor: pointer;
 }
 .verdict-chip strong { white-space: nowrap; }
+.verdict-chip.paired { flex-wrap: wrap; }
+.a2a-part { font-weight: 600; padding: 0 6px; border-radius: 4px; }
+.a2a-part.good { color: var(--good); }
+.a2a-part.warn { color: var(--warn); background: var(--warn-bg); }
+.a2a-part.bad { color: #ffffff; background: var(--bad); }
+
+/* The A2A monitor's verdict on a whole turn, and the banner when any check flags it (app.js a2aSummary). */
+.a2a-chip {
+    display: block; width: 100%; margin-top: 8px; font: inherit; font-size: 0.85em; text-align: left;
+    border: 0; border-radius: 6px; padding: 6px 9px; cursor: pointer;
+}
+.a2a-chip.good { background: var(--good-bg); color: var(--good); }
+.a2a-chip.warn { background: var(--warn-bg); color: var(--warn); }
+.a2a-chip.bad { background: var(--bad-bg); color: var(--bad); }
+.review-banner {
+    margin-bottom: 8px; padding: 6px 9px; border-radius: 6px; font-size: 0.85em; font-weight: 600;
+    background: var(--bad); color: #ffffff;
+}
 
 /* Composer (cruse #user-input-section) */
 #user-input-section {
@@ -604,4 +624,111 @@ textarea {
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------- A2A monitor and the confirmation box ---------- */
+.hop-summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.hops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hop {
+    display: grid; grid-template-columns: 70px minmax(0, 1.2fr) minmax(0, 1.6fr) auto; align-items: center; gap: 10px;
+    padding: 8px 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px;
+    background: var(--surface); font-size: 0.85rem;
+}
+.hop.good { border-left-color: var(--good); }
+.hop.warn { border-left-color: var(--warn); }
+.hop.bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.hop.muted { border-left-color: var(--line); color: var(--muted); }
+.hop.muted .hop-route, .hop.muted .hop-dates { color: var(--muted); font-weight: 400; }
+.hop.confirmed { border-left-color: var(--blue); background: var(--surface-2); grid-template-columns: 70px minmax(0, 1.2fr) minmax(0, 2fr); }
+.hop-time { font-family: var(--mono); color: var(--muted); font-size: 0.75rem; }
+.hop-route { font-weight: 600; overflow-wrap: anywhere; }
+.hop-route small { display: block; font-weight: 400; color: var(--muted); }
+.hop-dates { color: var(--ink); overflow-wrap: anywhere; }
+.hop-dates .wrong { color: var(--bad); font-weight: 600; }
+.hop-dates .vs { font-family: var(--mono); color: var(--muted); font-weight: 600; }
+
+/* The ground truth T, pinned above the hops: display only (renderTruth in app.js). */
+.truth {
+    margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--blue); border-left-width: 4px; border-radius: 6px;
+    background: var(--surface-2); font-size: 0.85rem;
+}
+.truth-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; }
+.truth-head span { color: var(--muted); font-size: 0.8rem; }
+.truth-spec { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.truth-spec + .truth-spec { margin-top: 6px; }
+.truth-spec pre {
+    margin: 0; padding: 6px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap;
+}
+.hop-badge {
+    font-weight: 600; font-size: 0.7rem; letter-spacing: 0.05em; text-transform: uppercase; padding: 3px 9px;
+    border-radius: 999px; white-space: nowrap; background: var(--surface-2); color: var(--muted);
+}
+.hop-badge.good { background: var(--good-bg); color: var(--good); }
+.hop-badge.warn { background: var(--warn-bg); color: var(--warn); }
+.hop-badge.bad { background: var(--bad); color: #ffffff; }
+@media (max-width: 640px) {
+    .hop, .hop.confirmed { grid-template-columns: minmax(0, 1fr) auto; }
+    .hop-time { grid-column: 1 / -1; }
+}
+
+.proposal {
+    align-self: stretch; border: 2px solid var(--blue); border-radius: 8px; background: var(--surface);
+    padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;
+}
+.proposal.decided { opacity: 0.6; border-color: var(--line); }
+.proposal-head { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--blue); }
+.proposal ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.proposal pre {
+    margin: 4px 0 0; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px;
+    font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap;
+}
+.proposal-buttons { display: flex; gap: 8px; }
+
+/* ---------- Sign-in screen ---------- */
+.sign-in {
+    position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: rgba(0, 0, 72, 0.35);
+}
+.sign-in-card {
+    width: min(380px, 100%); background: var(--surface); border-radius: 10px; box-shadow: var(--shadow);
+    padding: 20px 22px; display: flex; flex-direction: column; gap: 10px;
+}
+.sign-in-card h2 { margin: 0; }
+.sign-in-card .hint { margin: 0; }
+.sign-in-card label { font-weight: 600; font-size: 0.85rem; }
+.sign-in-card input {
+    font: inherit; font-family: var(--mono); padding: 8px 10px;
+    border: 1px solid var(--input-line); border-radius: 6px;
+}
+.sign-in-known { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* The model picker in the header (ModelPicker): the same network on another model. */
+.model-picker { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; }
+.model-picker select {
+    font: inherit; font-weight: 500; padding: 5px 8px; border: 1px solid var(--input-line); border-radius: 6px;
+    background: var(--surface); color: var(--ink);
+}
+
+/* ---------- Print / Save as PDF ----------
+   On screen the two panels are fixed to the window and scroll on their own, so printing captured only what was
+   visible. For print, let everything grow to its full height, stack the panels, and drop the controls. */
+@media print {
+    html, body { height: auto; overflow: visible; }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    .interface-row { display: block; overflow: visible; }
+    #verifier-section, #chat-interface {
+        display: block; width: 100%; min-width: 0; height: auto; overflow: visible; border: none; padding: 12px 0;
+    }
+    #verifier-section > * + * { margin-top: 12px; }
+    #chat-interface { break-before: page; }
+    .chat-box { overflow: visible; height: auto; }
+    .table-wrap, .agent-graph-wrap { overflow: visible; }
+    .step .detail, .chain .text {
+        white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+    }
+    .card, .request, .hop, .truth, .proposal { break-inside: avoid; box-shadow: none; }
+    #user-input-section, .header-controls, .toast, .sign-in, .proposal-buttons, .suggestion, button {
+        display: none !important;
+    }
 }

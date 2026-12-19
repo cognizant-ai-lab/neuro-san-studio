@@ -18,4 +18,6 @@
 # so the repository's main registries/manifest.hocon is left untouched.
 {
     "pto_network.hocon": true,
+    "pto_intent_network.hocon": true,
+    "pto_intent_network_haiku.hocon": true,
 }
