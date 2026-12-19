@@ -386,9 +386,11 @@ ENV AGENT_LLM_INFO_FILE=""
 # descriptions that are to be used in addition to the neuro-san defaults.
 ENV AGENT_TOOLBOX_INFO_FILE="${APP_SOURCE}/neuro_san_studio/toolbox/toolbox_info.hocon"
 
-# Where to find the classes for CodedTool class implementations
-# that are used by specific agent networks.
-ENV AGENT_TOOL_PATH="${APP_SOURCE}/coded_tools"
+# Where to find the classes for CodedTool class implementations, as a ":"-separated
+# list of roots, searched in order: this project's coded_tools folder, then the
+# neuro_san_studio package's shared coded tools (the toolbox's) and the Agent
+# Network Designer's tools. Class references are relative to these roots.
+ENV AGENT_TOOL_PATH="${APP_SOURCE}/coded_tools:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools"
 
 # Where to find the configuration file for Python logging.
 # See https://docs.python.org/3/library/logging.config.html#dictionary-schema-details
@@ -665,11 +667,8 @@ ENV LEAF_LOG_SENSITIVE="false"
 # imported -- so an agent network hocon file cannot trigger import-time execution
 # of an arbitrary installed module through a CodedTool class reference.  See
 # https://github.com/cognizant-ai-lab/neuro-san/blob/main/docs/agent_hocon_reference.md#class
-# Left off for now: some agent networks in this repo still
-# use fully-qualified CodedTool class references, which the restriction refuses.
-# We will change this to "true" once this repo's class references are cleaned up
-# to the "<module>.<ClassName>" form relative to AGENT_TOOL_PATH.
-ENV AGENT_TOOL_PATH_ONLY="false"
+# This repo's class references are all relative to AGENT_TOOL_PATH, so it is on.
+ENV AGENT_TOOL_PATH_ONLY="true"
 
 # Url schemes for which an agent network file named by a tool reference may be fetched,
 # separated by commas or whitespace.  Supported schemes are "http", "https" and "file"

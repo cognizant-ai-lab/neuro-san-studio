@@ -207,14 +207,16 @@ class DependencyAnalyzer:
             return AgentNetworkDependencies()
         visited.add(hocon_path)
 
-        # context_dir lets us resolve short-form coded-tool refs ("module.Class") relative
-        # to the network's group directory. A network at `<registries>/basic/foo.hocon` lives
-        # under group `basic`, so its context_dir is `basic/foo`. Top-level networks
-        # (`<registries>/foo.hocon`) have no group context.
+        # context_dir lets us resolve short-form coded-tool refs ("module.Class") the way
+        # neuro-san does, starting from the network's own directory. A network at
+        # `<registries>/basic/foo.hocon` has context_dir `basic/foo`; a top-level network
+        # at `<registries>/foo.hocon` has context_dir `foo`, so its tools in
+        # coded_tools/foo/ are found too.
         rel_path = os.path.relpath(hocon_path, self.registries_dir)
         parts = rel_path.split(os.sep)
         context_group = parts[0] if len(parts) >= 2 else None
-        context_dir = f"{context_group}/{Path(hocon_path).stem}" if context_group else None
+        stem = Path(hocon_path).stem
+        context_dir = f"{context_group}/{stem}" if context_group else stem
 
         deps = self.analyze_network(hocon_path)
         deps.coded_tools = [p for p in (self.resolve_coded_tool_path(c, context_dir) for c in deps.coded_tools) if p]

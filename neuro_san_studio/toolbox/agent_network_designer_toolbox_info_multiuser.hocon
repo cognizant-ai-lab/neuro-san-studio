@@ -29,7 +29,7 @@
     # globally routable, such as private, loopback and link-local ones. See UrlPolicy and GlobalOnlyResolver in
     # neuro_san_studio/coded_tools/utils/.
     "web_fetch": {
-        "class": "neuro_san_studio.coded_tools.web_fetch.WebFetch",
+        "class": "web_fetch.WebFetch",
         "description": "Fetches the content of a URL and returns its plain-text body along with metadata. Supports HTML pages and PDF documents.",
         "parameters": {
             "type": "object",

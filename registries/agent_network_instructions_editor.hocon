@@ -113,7 +113,7 @@ Always respond with "Instructions/description have been set in the agent network
 
         {
             "name": "write_all_instructions",
-            "class": "neuro_san_studio.agent_network_designer.tools.write_all_instructions.WriteAllInstructions",
+            "class": "write_all_instructions.WriteAllInstructions",
             "function": {
                 "description": "Fan out writing of `instructions`/`description` for many agents in parallel. Call this ONCE per request with the full list of target agents.",
                 "parameters": {

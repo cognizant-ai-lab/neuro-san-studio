@@ -382,7 +382,7 @@ Return what the tool returns, formatted in markdown.
                     "required": ["start_date", "end_date"]
                 }
             },
-            "class": "coded_tools.industry.intranet_agents_with_tools.schedule_leave_tool.ScheduleLeaveTool"
+            "class": "industry.intranet_agents_with_tools.schedule_leave_tool.ScheduleLeaveTool"
         },
         {
             "name": "CheckLeaveBalancesAPI",
@@ -403,7 +403,7 @@ If no date is provided, assumes today's date.
                     "required": ["start_date"]
                 }
             },
-            "class": "coded_tools.industry.intranet_agents_with_tools.check_leave_balances_tool.CheckLeaveBalancesTool"
+            "class": "industry.intranet_agents_with_tools.check_leave_balances_tool.CheckLeaveBalancesTool"
         },
         {
             "name": "URLProvider",
@@ -423,7 +423,7 @@ The name of the app must be passed as a parameter.
                     "required": ["app_name"]
                 }
             },
-            "class": "coded_tools.industry.intranet_agents_with_tools.url_provider.URLProvider"
+            "class": "industry.intranet_agents_with_tools.url_provider.URLProvider"
         },
         {
             "name": "CallAgent",
@@ -451,7 +451,7 @@ Use on cache hit to route the inquiry straight to the leaf agent.
                     "required": ["agent_name", "tool_args"]
                 }
             },
-            "class": "neuro_san_studio.coded_tools.call_agent.CallAgent"
+            "class": "call_agent.CallAgent"
         },
 
     ]

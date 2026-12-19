@@ -108,7 +108,7 @@ test: lint test-unit ## Run lint, then tests with coverage
 test-integration: install
 	@. venv/bin/activate && \
 	export PYTHONPATH=`pwd` && \
-	export AGENT_TOOL_PATH=coded_tools/ && \
+	export AGENT_TOOL_PATH=coded_tools/:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools && \
 	export AGENT_MANIFEST_FILE=registries/manifest.hocon && \
 	pytest -s -m "integration" --durations=100
 
@@ -126,7 +126,7 @@ test-designer: install
 	export NEURO_SAN_SERVER_HTTP_PORT=8080 && ./build_scripts/server_start.sh && \
 	echo "# Run the Agent Network Designer integration tests" && \
 	export PYTHONPATH=`pwd` && \
-	export AGENT_TOOL_PATH=coded_tools/ && \
+	export AGENT_TOOL_PATH=coded_tools/:neuro_san_studio.coded_tools:neuro_san_studio.agent_network_designer.tools && \
 	export AGENT_MANIFEST_FILE=registries/manifest.hocon && \
 	pytest --capture=no --verbose -m "integration_agent_network_designer" --durations=100
 

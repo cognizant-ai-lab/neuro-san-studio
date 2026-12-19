@@ -220,7 +220,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "create_new_network",
-            "class": "neuro_san_studio.agent_network_designer.tools.create_network.CreateNetwork",
+            "class": "create_network.CreateNetwork",
             "function": {
                 "description": "Create a new network",
                 "parameters": {
@@ -250,7 +250,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "add_agent_to_network",
-            "class": "neuro_san_studio.agent_network_designer.tools.add_agent.AddAgent",
+            "class": "add_agent.AddAgent",
             "function": {
                 "description": "Adds an agent to an agent network.",
                 "parameters": {
@@ -272,7 +272,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "remove_agent_from_network",
-            "class": "neuro_san_studio.agent_network_designer.tools.remove_agent.RemoveAgent",
+            "class": "remove_agent.RemoveAgent",
             "function": {
                 "description": "Removes an agent and all of its edges from the agent network.",
                 "parameters": {
@@ -290,7 +290,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "update_agent_in_network",
-            "class": "neuro_san_studio.agent_network_designer.tools.update_agent.UpdateAgent",
+            "class": "update_agent.UpdateAgent",
             "function": {
                 "description": "Updates an existing agent's relationships.",
                 "parameters": {
@@ -313,7 +313,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "get_mcp_tool",
-            "class": "neuro_san_studio.agent_network_designer.tools.get_mcp_tool.GetMcpTool",
+            "class": "get_mcp_tool.GetMcpTool",
             "function": {
                 "description": "Retrieve tools specification from specified MCP servers.",
             }
@@ -321,7 +321,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "get_external_network",
-            "class": "neuro_san_studio.agent_network_designer.tools.get_external_network.GetExternalNetwork",
+            "class": "get_external_network.GetExternalNetwork",
             "function": {
                 "description": "Retrieve the definitions of all external networks available in the system.",
             }
@@ -329,7 +329,7 @@ Always respond with "Successfully created/edited the structure of the agent netw
 
         {
             "name": "get_toolbox",
-            "class": "neuro_san_studio.agent_network_designer.tools.get_toolbox.GetToolbox",
+            "class": "get_toolbox.GetToolbox",
             "function": {
                 "description": "Retrieve the toolbox information from the 'toolbox_info.hocon' file and return it as a dictionary.",
             }

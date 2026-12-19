@@ -35,6 +35,14 @@ _BUNDLED_TOOLBOX_DIR = Path(_toolbox_pkg.__file__).parent
 _BUNDLED_TOOLBOX_INFO_FILE = _BUNDLED_TOOLBOX_DIR / "toolbox_info.hocon"
 _BUNDLED_DESIGNER_TOOLBOX_INFO_FILE = _BUNDLED_TOOLBOX_DIR / "agent_network_designer_toolbox_info.hocon"
 
+# Tool roots inside the neuro_san_studio package, as module paths. The toolbox's shared coded tools and the
+# Agent Network Designer's tools are named relative to these ("web_fetch.WebFetch", "add_agent.AddAgent"), so
+# they resolve with AGENT_TOOL_PATH_ONLY on. They follow the project's own coded_tools in AGENT_TOOL_PATH.
+PACKAGE_TOOL_ROOTS: tuple[str, ...] = (
+    "neuro_san_studio.coded_tools",
+    "neuro_san_studio.agent_network_designer.tools",
+)
+
 
 class ProjectEnvironment:
     """Resolve and export the env vars neuro-san needs to serve a project's networks."""
@@ -57,7 +65,8 @@ class ProjectEnvironment:
         """
         self.set_pythonpath()
         self._setdefault_env("AGENT_MANIFEST_FILE", self.resolve_manifest_file())
-        self._setdefault_env("AGENT_TOOL_PATH", self.resolve_tool_path())
+        # Not a plain default: the package's tool roots are added to a path the user set, too.
+        os.environ["AGENT_TOOL_PATH"] = self.resolve_tool_path()
         self._setdefault_env("MCP_SERVERS_INFO_FILE", self.resolve_mcp_info_file())
         toolbox_file = self.resolve_toolbox_info_file()
         if toolbox_file:
@@ -71,8 +80,20 @@ class ProjectEnvironment:
         return os.getenv("AGENT_MANIFEST_FILE") or str(self.root_dir / "registries" / "manifest.hocon")
 
     def resolve_tool_path(self) -> str:
-        """Resolve AGENT_TOOL_PATH: the env var if set, else <root>/coded_tools."""
-        return os.getenv("AGENT_TOOL_PATH") or str(self.root_dir / "coded_tools")
+        """Resolve AGENT_TOOL_PATH: the env var if set, else <root>/coded_tools, then the package's tool roots.
+
+        The package roots (PACKAGE_TOOL_ROOTS) are added after the given roots when missing, so the toolbox's
+        and the designer's short class names resolve whatever the project's own tool root is.
+        """
+        base: str = os.getenv("AGENT_TOOL_PATH") or str(self.root_dir / "coded_tools")
+        return self.with_package_tool_roots(base)
+
+    @staticmethod
+    def with_package_tool_roots(tool_path: str) -> str:
+        """Return tool_path with each of PACKAGE_TOOL_ROOTS appended that it does not already list."""
+        roots: list[str] = [root.strip() for root in tool_path.split(os.pathsep) if root.strip()]
+        roots.extend(root for root in PACKAGE_TOOL_ROOTS if root not in roots)
+        return os.pathsep.join(roots)
 
     def resolve_mcp_info_file(self) -> str:
         """Resolve the MCP servers info file path.

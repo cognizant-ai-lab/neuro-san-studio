@@ -26,7 +26,10 @@ AGENT_THINKING_LOGS_DIRECTORY = "/private/tmp/agent_thinking"
 
 AGENT_NETWORK_NAME = "experimental/log_analysis_agents"
 os.environ["AGENT_MANIFEST_FILE"] = "registries/manifest.hocon"
-os.environ["AGENT_TOOL_PATH"] = "coded_tools"
+# The project's coded_tools, then the package's shared (toolbox) and designer tool roots.
+os.environ["AGENT_TOOL_PATH"] = os.pathsep.join(
+    ["coded_tools", "neuro_san_studio.coded_tools", "neuro_san_studio.agent_network_designer.tools"]
+)
 
 
 def set_up_log_analyzer():

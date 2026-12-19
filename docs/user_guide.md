@@ -1660,7 +1660,9 @@ To use tools from toolbox in your agent network, simply call them with field `to
             }
         ```
 
-        > Note: if environment variable `AGENT_TOOL_PATH` is not set, it defaults to the `coded_tool/` directory.
+        > Note: if environment variable `AGENT_TOOL_PATH` is not set, it defaults to the `coded_tools/` directory.
+        > `ns run`, `ns chat` and `ns validate` also add the package's tool roots, `neuro_san_studio.coded_tools`
+        > and `neuro_san_studio.agent_network_designer.tools`, so the shared tools there are named the same way.
 
 3. Make your own toolbox info file available to the agent system in one of the following ways
 

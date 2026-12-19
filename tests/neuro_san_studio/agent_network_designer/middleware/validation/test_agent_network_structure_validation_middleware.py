@@ -37,7 +37,7 @@ MCP_SERVER: str = "https://mcp.example.com/mcp"
 TOOLBOX_TOOL: str = "web_fetch"
 TOOLBOX_INFO: dict[str, Any] = {
     TOOLBOX_TOOL: {
-        "class": "neuro_san_studio.coded_tools.web_fetch.WebFetch",
+        "class": "web_fetch.WebFetch",
         "description": "Fetches a web page.",
     },
 }

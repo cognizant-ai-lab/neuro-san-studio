@@ -116,8 +116,9 @@ Otherwise the command prints `Class check skipped: ...` with the reason, and the
 code.
 
 The check runs with the process set up the way `ns run` sets up the server. The project root comes first on the Python
-path, then each `PYTHONPATH` entry, ahead of the copies installed with the package, and `AGENT_TOOL_PATH` defaults to
-the project's `coded_tools` folder.
+path, then each `PYTHONPATH` entry, ahead of the copies installed with the package. `AGENT_TOOL_PATH` defaults to
+the project's `coded_tools` folder, and the package's tool roots (`neuro_san_studio.coded_tools` and
+`neuro_san_studio.agent_network_designer.tools`) are added after it.
 
 ## Output
 

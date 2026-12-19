@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from neuro_san.internals.run_context.langchain.toolbox.toolbox_info_restorer import ToolboxInfoRestorer
 
+from neuro_san_studio.commands.project_environment import PACKAGE_TOOL_ROOTS
 from neuro_san_studio.commands.project_environment import ProjectEnvironment
 
 _AGENT_VARS = ("AGENT_MANIFEST_FILE", "AGENT_TOOL_PATH", "MCP_SERVERS_INFO_FILE")
@@ -52,10 +53,10 @@ class TestApply:
         assert os.environ["AGENT_MANIFEST_FILE"] == str(root / "registries" / "manifest.hocon")
 
     def test_sets_tool_path_to_project_coded_tools(self, tmp_path: Path) -> None:
-        """AGENT_TOOL_PATH points at <root>/coded_tools."""
+        """AGENT_TOOL_PATH points at <root>/coded_tools, then the package's tool roots."""
         root = _project(tmp_path)
         ProjectEnvironment(str(root)).apply()
-        assert os.environ["AGENT_TOOL_PATH"] == str(root / "coded_tools")
+        assert os.environ["AGENT_TOOL_PATH"] == os.pathsep.join([str(root / "coded_tools"), *PACKAGE_TOOL_ROOTS])
 
     def test_sets_mcp_info_to_scaffolded_file(self, tmp_path: Path) -> None:
         """MCP_SERVERS_INFO_FILE points at the project's mcp/mcp_info.hocon when present."""
@@ -82,11 +83,21 @@ class TestRespectsExistingValues:
         assert os.environ["AGENT_MANIFEST_FILE"] == "/custom/manifest.hocon"
 
     def test_keeps_existing_tool_path(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """An already-set AGENT_TOOL_PATH survives apply()."""
+        """An already-set AGENT_TOOL_PATH survives apply(), with the package's tool roots added after it."""
         root = _project(tmp_path)
         monkeypatch.setenv("AGENT_TOOL_PATH", "/custom/tools")
         ProjectEnvironment(str(root)).apply()
-        assert os.environ["AGENT_TOOL_PATH"] == "/custom/tools"
+        assert os.environ["AGENT_TOOL_PATH"] == os.pathsep.join(["/custom/tools", *PACKAGE_TOOL_ROOTS])
+
+    def test_does_not_repeat_package_tool_roots(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A tool path that already lists a package root keeps it once, where the user put it."""
+        root = _project(tmp_path)
+        tool_path = os.pathsep.join([PACKAGE_TOOL_ROOTS[1], "/custom/tools", ""])
+        monkeypatch.setenv("AGENT_TOOL_PATH", tool_path)
+        ProjectEnvironment(str(root)).apply()
+        assert os.environ["AGENT_TOOL_PATH"] == os.pathsep.join(
+            [PACKAGE_TOOL_ROOTS[1], "/custom/tools", PACKAGE_TOOL_ROOTS[0]]
+        )
 
 
 class TestResolveMcpInfoFile:
