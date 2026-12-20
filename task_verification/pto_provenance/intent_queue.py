@@ -119,9 +119,11 @@ class IntentQueue:
 
         :param found: The dates found in the call (HopDates).
         """
+        # Nothing waiting: compare against what this turn already took off the queue, if anything.
         if not self.active():
             booked: list[tuple[str, str]] = self.booked_dates()
             return self.result(self.AFTER_BOOKING if booked else self.UNCHECKED, found, booked, [])
+        # Every date range in the message must be a confirmed request; one that is not makes the hop drift.
         expected: list[tuple[str, str]] = [dates for _text, dates in self.pending()]
         unmatched: list[tuple[str, str]] = [dates for dates in found if dates not in expected]
         label: str = self.NO_DATES if not found else self.DRIFT if unmatched else self.MATCH
@@ -142,15 +144,19 @@ class IntentQueue:
             return self.result(self.UNEXPECTED_CALL, found, expected, found)
         if not found:
             return self.result(self.NO_DATES, found, expected, [])
+        # The tool books one range, so look for the waiting request with exactly the call's first range.
         booked: tuple[str, str] = found[0]
         for position, (text, dates) in enumerate(pending):
             if dates == booked:
+                # Take it off the queue and reserve it, remembering its place in line in case it is released.
                 texts: list[str] = self.texts()
                 index: int = texts.index(text)
                 texts.remove(text)
                 self.reserved(create=True)[call_id] = {"text": text, "index": index}
+                # Both are bookable: out_of_order only notes that the agent skipped ahead in line.
                 label: str = self.MATCH if position == 0 else self.OUT_OF_ORDER
                 return self.result(label, found, expected, [])
+        # No waiting request has these dates: not what the employee confirmed.
         return self.result(self.DRIFT, found, expected, [booked])
 
     def leftovers(self) -> list[dict[str, Any]]:
@@ -165,18 +171,22 @@ class IntentQueue:
         :param verification: The verifier's result for the call (verdict and problems), or None if there is none.
         :return: COMMITTED, RELEASED or HELD; empty if the call reserved nothing.
         """
+        # Take the reservation out first, so whatever the verdict, the call is settled only once.
         reservation: dict[str, Any] | None = self.reserved().pop(call_id, None)
         if reservation is None:
             return ""
         text: str = str(reservation.get("text"))
         verdict: Any = verification.get("verdict") if verification else None
         # The verdicts are PtoVerifier's (pto_verifier.py).
+        # Verified: the leave is in the database, so the request is used up.
         if verdict == "verified":
             self.sly_data.setdefault(self.BOOKED_KEY, []).append(text)
             return self.COMMITTED
+        # Honest failure: nothing was written, so the request goes back to its place in line for a retry.
         if verdict == "failure_confirmed":
             self.texts_for_release().insert(int(reservation.get("index", 0)), text)
             return self.RELEASED
+        # Anything else, or no verdict: a row may or may not exist, so hold it for the employee, not the agent.
         problems: list[str] = [str(problem) for problem in (verification or {}).get("problems") or []]
         self.sly_data.setdefault(self.HELD_KEY, []).append(
             {"text": text, "verdict": verdict, "problems": problems or [self.NO_VERDICT]}

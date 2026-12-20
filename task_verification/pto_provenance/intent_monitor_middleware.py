@@ -135,6 +135,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
         name: str = request.tool_call.get("name", "")
         call_id: str = str(request.tool_call.get("id"))  # the verifier files its verdict under the same id
         args: dict[str, Any] = request.tool_call.get("args", {})
+        # Label the call against the confirmed requests: a booking also reserves the request it matches.
         queue: IntentQueue = IntentQueue(self.sly_data)
         is_booking: bool = name in self.booking_tools
         found: list[tuple[str, str]] = HopDates.extract(args)
@@ -150,13 +151,16 @@ class IntentMonitorMiddleware(AgentMiddleware):
             "blocked": unconfirmed_booking,  # the label says why
             "args": args,  # the evidence: exactly what the agent passed on
         }
+        # Record the check before the call runs, so a blocked or crashed call still leaves its label.
         self.record("hop_check", hop)
         self.logger.info("Hop %s -> %s: %s (found %s)", self.agent, name, check.get("label"), check.get("found"))
+        # Block a booking the employee did not confirm: the tool never runs, and the agent gets REFUSAL.
         if unconfirmed_booking:
             self.logger.warning("Blocked %s's call to %s: not a confirmed request", self.agent, name)
             return ToolMessage(content=self.REFUSAL, tool_call_id=request.tool_call.get("id"), status="error")
         # If the handler raises, the request stays reserved and is held when the turn ends (aafter_agent).
         result: ToolMessage | Command[Any] = await handler(request)
+        # The booking ran: settle its reservation from the verdict ProvenanceMiddleware filed under this call's id.
         if is_booking:
             verdicts: dict[str, Any] = self.sly_data.get(ProvenanceMiddleware.VERDICTS_KEY) or {}
             self.settle(queue, call_id, verdicts.get(call_id), {**hop, "args": args})
@@ -171,12 +175,15 @@ class IntentMonitorMiddleware(AgentMiddleware):
         if not self.front_man:
             return None
         queue: IntentQueue = IntentQueue(self.sly_data)
+        # A booking still reserved never got a verdict (its tool raised): hold it for the employee.
         for call_id in queue.unresolved():
             unsettled: dict[str, Any] = {"agent": self.agent, "callee": "", "booking": True, "mode": None, "args": {}}
             self.settle(queue, call_id, None, unsettled)
+        # A request still waiting was confirmed but never booked: record it as not_executed.
         for leftover in queue.leftovers():
             hop: dict[str, Any] = {"agent": self.agent, "callee": "", "booking": False, "mode": None, **leftover}
             self.record("hop_check", {**hop, "comparator": HopDates.COMPARATOR, "blocked": False, "args": {}})
+        # Clear this turn's bookings, reservations and verdicts, so the next turn starts from nothing confirmed.
         queue.end_turn()
         self.sly_data.pop(ProvenanceMiddleware.VERDICTS_KEY, None)
         return None
@@ -192,9 +199,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
         """
         action: str = queue.resolve(call_id, verification)
         self.logger.info("Booking %s by %s: %s", call_id, self.agent, action or "nothing reserved")
+        # Committed and released need no record of their own; a hold is recorded so the A2A Monitor shows it.
         if action != IntentQueue.HELD:
             return
-        held: dict[str, Any] = queue.held()[-1]
+        held: dict[str, Any] = queue.held()[-1]  # resolve just appended it
         dates: list[tuple[str, str]] = [PtoSpec.dates(str(held.get("text")))]
         self.record(
             "hop_check",
