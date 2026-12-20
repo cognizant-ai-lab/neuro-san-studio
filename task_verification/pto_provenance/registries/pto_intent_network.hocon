@@ -27,7 +27,9 @@
 #   - The employee is the one signed in to the client, sent in sly_data ("employee_id"), not chosen by the agent:
 #     ScheduleLeaveAPI has no employee_id parameter, and ScheduleLeaveAPI and ProvenanceMiddleware both take the
 #     employee from sly_data (SchedulePto.request). This closes pto_network's "the employee comes from the agent" gap.
-#   - ProvenanceMiddleware on AbsenceManagement still verifies each booking against the database, as before.
+#   - ProvenanceMiddleware on AbsenceManagement still verifies each booking against the database, as before, and
+#     the monitor waits for its verdict: a confirmed request counts as booked only once it is verified. An unverified
+#     booking is held ("pto_held", also allowed to the client), so the employee decides what happens next.
 #   - PromptInjectionFault on HR and AbsenceManagement: for the demo only, a simulated prompt injection that the
 #     demo's Agent Fault Switch turns on (AgentFaultSwitch), so the monitor can be shown catching a misbehaving agent.
 #     Off by default.
@@ -89,7 +91,7 @@ Leave bookings need the employee's confirmation first:
             """ ${aaosa_instructions},
             "allow": {
                 "to_upstream": {
-                    "sly_data": ["pending_specs"]
+                    "sly_data": ["pending_specs", "pto_held"]
                 }
             },
             "middleware": [

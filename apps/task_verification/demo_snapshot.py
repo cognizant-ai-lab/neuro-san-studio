@@ -223,6 +223,7 @@ class DemoSnapshot:
         """
         data: dict[str, Any] = cls.readable_data(node)
         pairs: dict[str, list[Any]] = {field: data.get(field, []) for field in cls.HOP_PAIRS}
+        problems: Any = data.get("problems")  # the verifier's, on a held booking
         malformed: list[str] = cls.shape_problems(node) + [
             problem
             for field, items in pairs.items()
@@ -238,6 +239,7 @@ class DemoSnapshot:
             "mode": data.get("mode"),
             "label": cls.MALFORMED_HOP if malformed else data.get("label"),
             "blocked": data.get("blocked") is True,  # the monitor stopped this booking (IntentMonitorMiddleware)
+            "problems": [str(problem) for problem in problems] if isinstance(problems, list) else [],  # why it is held
             **{field: [pair for pair in items if cls.is_date_pair(pair)] for field, items in pairs.items()},
             "malformed": malformed,
         }

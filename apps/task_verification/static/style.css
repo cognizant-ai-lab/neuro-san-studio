@@ -684,6 +684,10 @@ textarea {
     font-family: var(--mono); font-size: 0.75rem; white-space: pre-wrap;
 }
 .proposal-buttons { display: flex; gap: 8px; }
+.proposal.held { border-color: var(--bad); }
+.proposal.held .proposal-head { color: var(--bad); }
+.held-problems { display: block; margin-top: 2px; font-size: 0.8rem; color: var(--bad); }
+.held-note { font-size: 0.75rem; color: var(--muted); }
 
 /* ---------- Sign-in screen ---------- */
 .sign-in {

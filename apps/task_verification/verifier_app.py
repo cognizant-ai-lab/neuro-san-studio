@@ -74,8 +74,9 @@ class VerifierApp:  # pylint: disable=too-many-instance-attributes  # each holds
                      edit_db {action: save|add|delete, request_id, fields}, restore_db, reset_demo.
       To the page:   state (DemoSnapshot, on every change), record_check (RecordCheck, only when asked),
                      agent_status, agent_message (each streamed message), answer, proposal {specs: [{text,
-                     label}]} (a booking waiting for the employee's confirmation), sign_in {required,
-                     employee, employees} (who is signed in), chat_error, notice, reset,
+                     label}]} (a booking waiting for the employee's confirmation), held {specs: [{text, label,
+                     problems}]} (a booking the verifier could not confirm, for the employee to check),
+                     sign_in {required, employee, employees} (who is signed in), chat_error, notice, reset,
                      node_edited {index}, db_edited.
     The watcher polls the record and the database only to show them live; it never checks the record's integrity.
     Concurrency: everything runs on uvicorn's event loop. Blocking work (the chat, file and database reads) goes to
@@ -271,19 +272,31 @@ class VerifierApp:  # pylint: disable=too-many-instance-attributes  # each holds
             return
         await self.push_state()  # the page gets this turn's verdicts before the answer
         await self.broadcast("answer", {"text": answer})
-        proposals: list[dict[str, str]] = self.proposals(returned.get(ProposeLeave.KEY) or [])
+        proposals: list[dict[str, Any]] = self.proposals(returned.get(ProposeLeave.KEY) or [])
         if proposals:
             await self.broadcast("proposal", {"specs": proposals})
+        held: list[dict[str, Any]] = self.proposals(returned.get(IntentQueue.HELD_KEY) or [])
+        if held:
+            await self.broadcast("held", {"specs": held})
 
-    def proposals(self, specs: list[Any]) -> list[dict[str, str]]:
-        """:return: Each proposed request's exact text and the sentence the employee reads; invalid ones are logged."""
-        proposals: list[dict[str, str]] = []
-        for spec in specs:
+    def proposals(self, entries: list[Any]) -> list[dict[str, Any]]:
+        """
+        :param entries: Proposed request texts, or held bookings ({text, problems}, IntentQueue.resolve).
+        :return: Each request's exact text and the sentence the employee reads, with the verifier's problems for a
+            held booking; invalid ones are logged.
+        """
+        shown: list[dict[str, Any]] = []
+        for entry in entries:
+            text: str = str(entry.get("text")) if isinstance(entry, dict) else str(entry)
             try:
-                proposals.append({"text": str(spec), "label": PtoSpec.describe(str(spec))})
+                item: dict[str, Any] = {"text": text, "label": PtoSpec.describe(text)}
             except ValueError as error:
-                self.logger.error("Ignoring a proposal that does not parse: %s", error)
-        return proposals
+                self.logger.error("Ignoring a request that does not parse: %s", error)
+                continue
+            if isinstance(entry, dict):
+                item["problems"] = [str(problem) for problem in entry.get("problems") or []]
+            shown.append(item)
+        return shown
 
     def forward_message(self, loop: asyncio.AbstractEventLoop, message: dict[str, Any]) -> None:
         """

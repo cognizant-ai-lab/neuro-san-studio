@@ -203,6 +203,26 @@ class TestDemoSnapshot:
         shown: dict[str, Any] = self.snapshot().get("hops")[0]
         assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("unexpected_call", True, [])
 
+    def test_held_booking_is_shown_with_the_verifiers_problems(self) -> None:
+        """A booking that ran but was not verified is held, and the page shows the verifier's problems with it."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        hop: dict[str, Any] = {
+            "agent": "AbsenceManagement",
+            "callee": "ScheduleLeaveAPI",
+            "booking": True,
+            "mode": None,
+            "label": "held",
+            "found": [dates],
+            "expected": [dates],
+            "unmatched": [],
+            "problems": ["tool reported success but no row was written"],
+            "blocked": False,
+        }
+        IntentMonitorMiddleware(agent="AbsenceManagement").record("hop_check", hop)
+        shown: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("held", False, [])
+        assert shown.get("problems") == ["tool reported success but no row was written"]
+
     def test_hop_with_null_dates_is_shown_as_damage(self) -> None:
         """The same damage as args: null, on a hop: the hop is labeled malformed, and its node is flagged too."""
         self.monitor_turn()

@@ -23,6 +23,7 @@ END COPYRIGHT
  *   agent_message each streamed message of the current chat turn; its origin drives the live agent graph
  *   answer        the agent's final answer for the turn
  *   proposal      bookings the agent proposed, waiting for the employee to confirm (pto_intent_network only)
+ *   held          bookings that ran but the verifier could not confirm, for the employee to check (same)
  *   sign_in       whether this network needs a sign-in, and who is signed in
  *   model         the network in use and the models to pick from (the same network on another model)
  * The page never judges anything itself; it only displays what the verifier computed.
@@ -59,10 +60,12 @@ class VerifierPage {
         not_executed: "Not executed",
         after_booking: "After booking",
         unchecked: "Unchecked",
+        held: "Held for you",  // the booking ran but was not verified (IntentQueue.resolve)
         malformed: "Damaged record",  // the hop's node cannot be read (DemoSnapshot.hop_entry)
     };
     static HOP_TONE = {match: "good", drift: "bad", out_of_order: "warn", no_dates: "warn",
-        unexpected_call: "bad", not_executed: "bad", after_booking: "warn", unchecked: "muted", malformed: "bad"};
+        unexpected_call: "bad", not_executed: "bad", after_booking: "warn", unchecked: "muted", malformed: "bad",
+        held: "bad"};
 
     constructor() {
         this.state = null;            // the latest verifier state
@@ -87,6 +90,7 @@ class VerifierPage {
             agent_message: (message) => this.onAgentMessage(message),
             answer: (answer) => this.onAnswer(answer),
             proposal: (proposal) => this.onProposal(proposal),
+            held: (held) => this.onHeld(held),
             sign_in: (signIn) => this.onSignIn(signIn),
             model: (model) => this.onModel(model),
             chat_error: (error) => this.onChatError(error),
@@ -443,6 +447,29 @@ class VerifierPage {
         this.scrollChat();
     }
 
+    onHeld(held) {
+        // A booking the verifier could not confirm: the employee decides. Book again sends it as a new confirmation.
+        const box = document.createElement("div");
+        box.className = "proposal held";
+        const items = held.specs.map((spec) => `<li><strong>${this.esc(spec.label)}</strong>`
+            + `<span class="held-problems">${this.esc(spec.problems.join("; "))}</span>`
+            + `<pre>${this.esc(spec.text)}</pre></li>`).join("");
+        box.innerHTML = `<div class="proposal-head">Held: the booking could not be verified</div><ul>${items}</ul>
+            <div class="held-note">Check the HR database before booking again.</div>
+            <div class="proposal-buttons">
+                <button class="button" type="button" data-action="book-again">Book again</button>
+                <button class="button ghost" type="button" data-action="leave">Leave it</button>
+            </div>`;
+        box.querySelector('[data-action="book-again"]').addEventListener("click",
+            () => this.confirm(box, held.specs.map((spec) => spec.text)));
+        box.querySelector('[data-action="leave"]').addEventListener("click", () => {
+            box.classList.add("decided");
+            box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+        });
+        this.byId("messages").appendChild(box);
+        this.scrollChat();
+    }
+
     // ---------- A2A flags in the chat (display only, from the monitor's record) ----------
 
     // What the monitor said about one turn, in one line: null when nothing confirmed was checked this turn.
@@ -469,6 +496,7 @@ class VerifierPage {
             unexpected_call: ["unexpected booking", "unexpected bookings"],
             not_executed: ["confirmed leave never booked", "confirmed leaves never booked"],
             after_booking: ["hop after the booking", "hops after the booking"],
+            held: ["booking held for your check", "bookings held for your check"],
             malformed: ["damaged hop record", "damaged hop records"],
         };
         const [one, many] = phrases[label] || [label, label];
@@ -773,6 +801,8 @@ class VerifierPage {
         } else if (entry.label === "after_booking") {
             detail = `after T was booked (${this.esc(pairs(entry.expected))})`
                 + (entry.found.length ? `, carried ${this.esc(pairs(entry.found))}` : "");
+        } else if (entry.label === "held") {
+            detail = `ran but not verified: <span class="wrong">${this.esc(entry.problems.join("; "))}</span>`;
         } else if (entry.label === "unchecked") {
             detail = entry.found.length ? `carried ${this.esc(pairs(entry.found))}, nothing confirmed`
                 : "nothing confirmed to check against";
