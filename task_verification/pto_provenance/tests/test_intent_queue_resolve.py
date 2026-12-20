@@ -92,7 +92,7 @@ class TestIntentQueueResolve:
         queue.resolve("call-1", None)
         queue.end_turn()
         # Still there after the turn ends, because the page reads it from the turn's returned sly_data.
-        assert len(queue.held()) == 1
+        assert [entry.get("text") for entry in sly_data.get(IntentQueue.HELD_KEY)] == [self.DEC]
         # The next turn starts: the page has shown it, so it is cleared.
         queue.start_turn()
         assert IntentQueue.HELD_KEY not in sly_data
