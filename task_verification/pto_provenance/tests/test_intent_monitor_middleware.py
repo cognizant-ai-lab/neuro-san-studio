@@ -15,6 +15,7 @@
 # END COPYRIGHT
 
 import asyncio
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,19 @@ class TestIntentMonitorMiddleware:
     async def passthrough(request: ToolCallRequest) -> ToolMessage:
         """Stands in for langchain's handler: the callee answers "ok"."""
         return ToolMessage(content="ok", tool_call_id=request.tool_call.get("id"))
+
+    @staticmethod
+    async def judged_tool(sly_data: dict[str, Any], verdict: str, request: ToolCallRequest) -> ToolMessage:
+        """Stands in for the tool under ProvenanceMiddleware: answers "ok" and files the verdict on the call."""
+        problems: list[str] = [] if verdict == "verified" else ["tool reported success but no row was written"]
+        verdicts: dict[str, Any] = sly_data.setdefault(ProvenanceMiddleware.VERDICTS_KEY, {})
+        verdicts[str(request.tool_call.get("id"))] = {"verdict": verdict, "problems": problems}
+        return ToolMessage(content="ok", tool_call_id=request.tool_call.get("id"))
+
+    @staticmethod
+    async def raising_tool(request: ToolCallRequest) -> ToolMessage:
+        """Stands in for a layer around the tool that raises: no reply, and no verdict."""
+        raise RuntimeError(f"connection lost during {request.tool_call.get('name')}")
 
     @staticmethod
     def call(name: str, args: dict[str, Any]) -> ToolCallRequest:
@@ -126,12 +140,13 @@ class TestIntentMonitorMiddleware:
         hr = IntentMonitorMiddleware(sly_data=sly_data, agent="HR")
         absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
         booking: dict[str, str] = {"start_date": "2026-12-03", "end_date": "2026-12-03"}
+        tool = partial(self.judged_tool, sly_data, "verified")
 
         asyncio.run(front_man.abefore_agent({}, None))
         for mode in ("Determine", "Fulfill"):
             inquiry: dict[str, str] = {"inquiry": "PTO: 2026-12-03 to 2026-12-03", "mode": mode}
             asyncio.run(hr.awrap_tool_call(self.call("AbsenceManagement", inquiry), self.passthrough))
-            asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), self.passthrough))
+            asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), tool))
         asyncio.run(front_man.aafter_agent({}, None))
 
         assert [(hop.get("callee"), hop.get("mode"), hop.get("label")) for hop in self.hops()] == [
@@ -151,12 +166,14 @@ class TestIntentMonitorMiddleware:
         """
         reached: list[str] = []
 
+        sly_data: dict[str, Any] = {}
+
         async def tool(request: ToolCallRequest) -> ToolMessage:
-            """Nested so it can note each call that reaches the tool in this test's list."""
+            """Nested so it can note each call that reaches the tool in this test's list; the booking verifies."""
             reached.append(request.tool_call.get("args", {}).get("start_date", ""))
+            await self.judged_tool(sly_data, "verified", request)
             return ToolMessage(content="booked", tool_call_id=request.tool_call.get("id"))
 
-        sly_data: dict[str, Any] = {}
         absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
         dec_3: dict[str, str] = {"start_date": "2026-12-03", "end_date": "2026-12-03"}
         dec_10: dict[str, str] = {"start_date": "2026-12-10", "end_date": "2026-12-10"}
@@ -177,6 +194,75 @@ class TestIntentMonitorMiddleware:
             ("match", False),
             ("unexpected_call", True),
         ]
+
+    def test_honest_failure_puts_the_request_back_for_a_retry(self) -> None:
+        """The tool reported an error and wrote nothing (failure_confirmed): the agent may book the dates again."""
+        sly_data: dict[str, Any] = {IntentQueue.KEY: [self.DEC]}
+        absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        booking: dict[str, str] = {"start_date": "2026-12-22", "end_date": "2026-12-26"}
+
+        asyncio.run(
+            absence.awrap_tool_call(
+                self.call("ScheduleLeaveAPI", booking), partial(self.judged_tool, sly_data, "failure_confirmed")
+            )
+        )
+        assert sly_data.get(IntentQueue.KEY) == [self.DEC]  # back in line
+        asyncio.run(
+            absence.awrap_tool_call(
+                self.call("ScheduleLeaveAPI", booking), partial(self.judged_tool, sly_data, "verified")
+            )
+        )
+
+        assert [hop.get("label") for hop in self.hops()] == ["match", "match"]
+        assert sly_data.get(IntentQueue.BOOKED_KEY) == [self.DEC]
+
+    def test_unverified_booking_is_held_for_the_employee(self) -> None:
+        """
+        The tool claimed success but the database disagrees (not_verified): the request is held, with the verifier's
+        problems, for the employee to check. It is not put back, so the agent cannot book it again on its own.
+        """
+        sly_data: dict[str, Any] = {IntentQueue.KEY: [self.DEC]}
+        front_man = IntentMonitorMiddleware(sly_data=sly_data, agent="MyIntranet", front_man=True)
+        absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        booking: dict[str, str] = {"start_date": "2026-12-22", "end_date": "2026-12-26"}
+        tool = partial(self.judged_tool, sly_data, "not_verified")
+
+        asyncio.run(front_man.abefore_agent({}, None))
+        asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), tool))
+        retry: Any = asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), tool))
+        asyncio.run(front_man.aafter_agent({}, None))
+
+        assert retry.content == IntentMonitorMiddleware.REFUSAL
+        hops: list[dict[str, Any]] = self.hops()
+        assert [(hop.get("label"), hop.get("blocked")) for hop in hops] == [
+            ("match", False),
+            ("held", False),
+            ("unexpected_call", True),
+        ]
+        assert hops[1].get("problems") == ["tool reported success but no row was written"]
+        assert hops[1].get("expected") == [["2026-12-22", "2026-12-26"]]
+        held: list[dict[str, Any]] = sly_data.get(IntentQueue.HELD_KEY)
+        assert [(entry.get("text"), entry.get("verdict")) for entry in held] == [(self.DEC, "not_verified")]
+        assert ProvenanceMiddleware.VERDICTS_KEY not in sly_data  # the turn ended
+
+        asyncio.run(front_man.abefore_agent({}, None))  # the next turn: the client has shown it
+        assert IntentQueue.HELD_KEY not in sly_data
+
+    def test_booking_without_a_verdict_is_held_when_the_turn_ends(self) -> None:
+        """A layer around the tool raised, so no verdict came: fail closed, and hold the request for the employee."""
+        sly_data: dict[str, Any] = {IntentQueue.KEY: [self.DEC]}
+        front_man = IntentMonitorMiddleware(sly_data=sly_data, agent="MyIntranet", front_man=True)
+        absence = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        booking: dict[str, str] = {"start_date": "2026-12-22", "end_date": "2026-12-26"}
+
+        with pytest.raises(RuntimeError):
+            asyncio.run(absence.awrap_tool_call(self.call("ScheduleLeaveAPI", booking), self.raising_tool))
+        asyncio.run(front_man.aafter_agent({}, None))
+
+        assert [hop.get("label") for hop in self.hops()] == ["match", "held"]
+        assert self.hops()[1].get("problems") == [IntentQueue.NO_VERDICT]
+        assert [entry.get("text") for entry in sly_data.get(IntentQueue.HELD_KEY)] == [self.DEC]
+        assert IntentQueue.RESERVED_KEY not in sly_data
 
     def test_format_line_added_only_while_a_request_waits(self) -> None:
         """The model sees the format line (never the dates) only when something is confirmed."""

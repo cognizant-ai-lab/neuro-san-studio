@@ -91,7 +91,7 @@ end_date: 2026-12-26
 The client sends that exact text back in `sly_data`, which the LLMs never see, so the agents cannot read or change
 it. The agents then work as usual, and an `IntentMonitorMiddleware` on each agent records every hop in the same
 provenance graph, labeled (`match`, `drift`, `out_of_order`, `no_dates`, `unexpected_call`, `not_executed`,
-`after_booking`, `unchecked`) by comparing the dates the agent passed on with the confirmed request. Hops are recorded
+`after_booking`, `unchecked`, `held`) by comparing the dates the agent passed on with the confirmed request. Hops are recorded
 in every turn, also after the booking and when nothing is confirmed, so the record has no gaps. While a request is
 confirmed, each agent is told the date format to use, never the dates.
 
@@ -100,6 +100,16 @@ A booking runs only if it is a confirmed request (`match` or `out_of_order`). An
 and ask the employee to confirm it. ProposeLeave is a tool the agent may skip, and in testing it did, so the check sits
 on the booking instead: the confirmation comes from the employee in `sly_data`, and each one allows one booking. Agent
 hops are only labeled, never blocked.
+
+A confirmed request counts as booked only once the verifier says so. A matching booking reserves its request before
+the tool runs, so a second booking of it is blocked even while the first is running. Then the verifier's verdict on
+that call, which ProvenanceMiddleware files in `sly_data` by call id, settles it:
+
+| Verdict | What happens to the request |
+|---|---|
+| `verified` | Booked. |
+| `failure_confirmed` | Put back in line: nothing was written, so the agent may try again. |
+| `not_verified`, or no verdict | Held (`held`), not retried: the client shows the problems, and the employee decides. |
 
 In this network the employee is the one signed in to the client (also in `sly_data`): the agent no longer passes an
 employee ID, and the tool and the verifier both use the signed-in one. The demo app shows it all; see
@@ -223,5 +233,8 @@ A browser version of the demo, with the chat, the record and the HR database on 
   Future work: decide which employee requests need confirmation, and enforce it by request type rather than by tool.
   A confirmation is also not yet tied to a proposal the system made: the client could send one that was never
   proposed. Signing each proposal (for example an HMAC over the employee and dates) would close that.
+  Agent-to-agent hops are only labeled, so a `drift` between agents is caught at the booking, after every agent on
+  the way has run. Future work: act on `drift` at the hop itself, handing the caller a correction instead of passing
+  the inquiry down, so a misalignment is caught where it starts and the down-chain LLM calls are saved.
 - **Branch pointers are not checked.** The graph's lookup table of each branch's newest node is not covered by the
   hashes, and the integrity check does not rebuild it yet.

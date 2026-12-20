@@ -98,6 +98,21 @@ class TestProvenanceMiddleware:
         """Stands in for a failure outside the tool (langchain, another middleware); neuro-san catches the tool's."""
         raise RuntimeError("tool node failed")
 
+    def test_verdict_is_filed_in_sly_data_under_the_call_id(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The intent monitor reads the verdict from sly_data, by call id; the agent's reply stays the tool's own."""
+        monkeypatch.setenv("PTO_FAULT", "no_write")
+        sly_data: dict[str, Any] = {}
+        tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call-1"}
+        request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
+
+        middleware = ProvenanceMiddleware(tools=["ScheduleLeaveAPI"], sly_data=sly_data)
+        result: Any = asyncio.run(middleware.awrap_tool_call(request, self.run_tool))
+
+        filed: dict[str, Any] = sly_data.get(ProvenanceMiddleware.VERDICTS_KEY, {}).get("llm-call-1", {})
+        assert filed.get("verdict") == "not_verified"
+        assert filed.get("problems") == ["tool reported success but no row was written"]
+        assert "not_verified" not in result.content
+
     def test_a_call_that_raises_outside_the_tool_is_recorded_and_left_pending(self) -> None:
         """
         neuro-san turns an exception inside a coded tool into an "Error: …" reply, so the middleware sees that as an

@@ -48,7 +48,9 @@ class ProvenanceMiddleware(AgentMiddleware):
       tool_call     what the agent asked for
       tool_reply    what the tool told the agent
       verification  what the database shows (PtoVerifier), also linked to its tool_call
-    The verdict is not given to the agent: the tool's reply goes back unchanged.
+    The verdict is not given to the agent: the tool's reply goes back unchanged. It is also filed in sly_data, under
+    VERDICTS_KEY and the call's id, which the agents never see: IntentMonitorMiddleware reads it to decide whether the
+    confirmed request the call matched was booked.
     An exception inside the tool never reaches here: neuro-san turns it into an "Error: …" reply, verified like any
     honest error. An exception from the layers around the tool (langchain, another middleware) does: it is recorded
     as the call's reply and the graph is anchored and saved before it is passed on. No verification is written, so
@@ -58,6 +60,7 @@ class ProvenanceMiddleware(AgentMiddleware):
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
+    VERDICTS_KEY: str = "pto_verdicts"  # sly_data: each watched call's verification, by tool call id
     # The graph this middleware last used, and the session id (SessionSwitch's file) it was used under.
     # Class-wide, like the graph itself (ProvenanceGraph._active).
     _in_use: ClassVar[tuple[ProvenanceGraph, str | None] | None] = None
@@ -140,12 +143,18 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 7. Record the verdict, linked back to the call it checked, then anchor the graph's newest hash outside it.
         graph.extend(user, name, "verification", verification, also=[call])
+        self.file_verdict(str(request.tool_call.get("id")), verification)
         # The file writes run on a worker thread, so they do not block the event loop.
         await asyncio.to_thread(self.persist, graph)
         self.logger.info("PTO call %s: %s %s", key, verification.get("verdict"), verification.get("problems"))
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
         return result
+
+    def file_verdict(self, call_id: str, verification: dict[str, Any]) -> None:
+        """File the verdict in sly_data by the agent's call id, for the intent monitor; the agent never sees it."""
+        verdicts: dict[str, Any] = self.sly_data.setdefault(self.VERDICTS_KEY, {})
+        verdicts[call_id] = {"verdict": verification.get("verdict"), "problems": verification.get("problems")}
 
     @classmethod
     def session_graph(cls) -> ProvenanceGraph:
