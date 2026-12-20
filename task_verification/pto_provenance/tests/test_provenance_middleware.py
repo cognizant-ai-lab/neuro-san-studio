@@ -100,17 +100,26 @@ class TestProvenanceMiddleware:
 
     def test_verdict_is_filed_in_sly_data_under_the_call_id(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The intent monitor reads the verdict from sly_data, by call id; the agent's reply stays the tool's own."""
+        # Setup: the tool says it booked but writes no row, so the check has a failure to file.
         monkeypatch.setenv("PTO_FAULT", "no_write")
+        # Stands in for the turn's sly_data. The middleware keeps this same dict, not a copy,
+        # so whatever it writes shows up here.
         sly_data: dict[str, Any] = {}
+        # The booking as the LLM asked for it. "id" is the provider's tool call id, the key the verdict is filed under.
         tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call-1"}
         request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
 
+        # Step: run the booking through the middleware, which checks the database and files the verdict.
         middleware = ProvenanceMiddleware(tools=["ScheduleLeaveAPI"], sly_data=sly_data)
         result: Any = asyncio.run(middleware.awrap_tool_call(request, self.run_tool))
 
+        # Check: the test never wrote sly_data. file_verdict filled it in place, under the call's id,
+        # which is where the intent monitor looks for it.
         filed: dict[str, Any] = sly_data.get(ProvenanceMiddleware.VERDICTS_KEY, {}).get("llm-call-1", {})
         assert filed.get("verdict") == "not_verified"
+        # The reason comes with the verdict, so a held booking can show it.
         assert filed.get("problems") == ["tool reported success but no row was written"]
+        # The agent gets the tool's own reply: the verdict goes to sly_data only, never to the agent.
         assert "not_verified" not in result.content
 
     def test_a_call_that_raises_outside_the_tool_is_recorded_and_left_pending(self) -> None:
