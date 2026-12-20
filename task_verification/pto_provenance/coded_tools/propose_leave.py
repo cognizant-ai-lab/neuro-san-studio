@@ -17,6 +17,7 @@
 from typing import Any
 
 from neuro_san.interfaces.coded_tool import CodedTool
+from task_verification.pto_provenance.intent_queue import IntentQueue
 from task_verification.pto_provenance.pto_spec import PtoSpec
 
 
@@ -28,6 +29,9 @@ class ProposeLeave(CodedTool):
     sly_data["pending_specs"]. The Front Man's allow.to_upstream lets that key back to the client, which shows the
     employee a sentence written by code (PtoSpec.describe) with T under it, and sends T back as the confirmed request
     (sly_data["pto_queue"], see IntentQueue) when they confirm.
+
+    Proposes nothing in a turn that carries a confirmed request: that turn is for booking it, and a new proposal there
+    would show the employee the same Confirm box again after the booking.
     """
 
     KEY: str = "pending_specs"
@@ -36,8 +40,15 @@ class ProposeLeave(CodedTool):
         """
         :param args: start_date and end_date (YYYY-MM-DD), as the agent worked them out; end_date defaults to start.
         :param sly_data: The network's shared sly_data; the proposal is added under KEY.
-        :return: What to tell the employee, or an error asking for the dates again.
+        :return: What to tell the employee, or an error: the dates do not parse, or this turn is a confirmation.
         """
+        # Only a confirmation turn carries the queue (the page sends it with the Confirm click; neuro-san starts each
+        # turn with only what the client sends). The key stays even once its requests are booked and taken off it.
+        if IntentQueue.KEY in sly_data:
+            return (
+                "Error: the employee already confirmed this turn's leave; nothing was proposed. "
+                "Book the confirmed leave."
+            )
         start_date: str = str(args.get("start_date", "")).strip()
         end_date: str = str(args.get("end_date") or start_date).strip()
         try:

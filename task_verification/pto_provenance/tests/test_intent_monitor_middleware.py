@@ -87,6 +87,22 @@ class TestIntentMonitorMiddleware:
         assert sly_data.get(ProposeLeave.KEY) == [self.DEC]
         assert reply.startswith("Proposed, not booked")
 
+    def test_no_proposal_in_a_confirmation_turn(self) -> None:
+        """ProposeLeave proposes nothing in a turn that carries a confirmed request, so no second Confirm box shows."""
+        # Setup: the employee clicked Confirm, so this turn's sly_data carries the confirmed request.
+        sly_data: dict[str, Any] = {IntentQueue.KEY: [self.DEC]}
+        # Step: the agent proposes the same leave again instead of only booking it.
+        reply: str = asyncio.run(
+            ProposeLeave().async_invoke({"start_date": "2026-12-22", "end_date": "2026-12-26"}, sly_data)
+        )
+        # Check: nothing for the page to show, and the agent is told to book the confirmed leave.
+        assert ProposeLeave.KEY not in sly_data
+        assert reply.startswith("Error: the employee already confirmed")
+        # Still refused once the request has been booked and taken off the queue: the key is what marks the turn.
+        sly_data[IntentQueue.KEY] = []
+        asyncio.run(ProposeLeave().async_invoke({"start_date": "2027-01-05", "end_date": "2027-01-09"}, sly_data))
+        assert ProposeLeave.KEY not in sly_data
+
     def test_confirmed_turn_down_the_chain(self) -> None:
         """
         The employee confirmed one request. HR passes it on correctly, AbsenceManagement books a different end date.
