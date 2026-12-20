@@ -98,8 +98,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
     async def abefore_agent(self, state: Any, runtime: Any) -> dict[str, Any] | None:
         """Called by langchain when this agent starts a run. Front Man only: record this turn's confirmed requests."""
         queue: IntentQueue = IntentQueue(self.sly_data)
+        # A new turn: the last turn's held requests were already sent to the client, so drop them.
         if self.front_man:
             queue.start_turn()
+        # Record what the employee confirmed for this turn, so every hop_check after it can be read against it.
         if self.front_man and queue.active():
             requests: list[dict[str, Any]] = [{"text": text, "dates": list(dates)} for text, dates in queue.pending()]
             self.record("intent_confirmed", {"agent": self.agent, "requests": requests})
@@ -112,8 +114,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> Any:
         """Called by langchain before each model call: add the date format while a confirmed request is waiting."""
+        # Nothing confirmed: leave the model call exactly as it would be without the monitor.
         if not IntentQueue(self.sly_data).active():
             return await handler(request)
+        # Append the date format (never the dates), so the dates the agent writes can be compared exactly.
         current: SystemMessage | None = request.system_message
         instructions: str = str(current.content) if current is not None else ""
         return await handler(
@@ -203,6 +207,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
         if action != IntentQueue.HELD:
             return
         held: dict[str, Any] = queue.held()[-1]  # resolve just appended it
+        # The held request's own dates are what was expected, since it has already left the queue.
         dates: list[tuple[str, str]] = [PtoSpec.dates(str(held.get("text")))]
         self.record(
             "hop_check",
@@ -218,8 +223,10 @@ class IntentMonitorMiddleware(AgentMiddleware):
 
     def record(self, kind: str, data: dict[str, Any]) -> None:
         """Add a node to the session's graph, anchor it, and save the live record for the demo."""
+        # The same graph ProvenanceMiddleware writes to, on the A2A branch under this agent's name.
         graph: ProvenanceGraph = ProvenanceMiddleware.session_graph()
         graph.extend(self.BRANCH, self.agent, kind, data)
+        # Anchor the new head and save, so the demo's A2A Monitor shows the hop at once.
         AnchorLog.record(graph.run_id, graph.head())
         ProvenanceMiddleware.LIVE_RECORD.parent.mkdir(exist_ok=True)
         graph.save(ProvenanceMiddleware.LIVE_RECORD)

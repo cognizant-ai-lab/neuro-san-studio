@@ -91,16 +91,20 @@ class IntentQueue:
     def live_list(self, key: str) -> list[str]:
         """:return: The list at sly_data[key], changed in place by callers; empty if absent or not a list."""
         value: Any = self.sly_data.get(key)
+        # Missing: a throwaway empty list, so reading never adds the key to sly_data.
         if value is None:
             return []
+        # Not a list (sly_data is a plain dict anyone could write to): log it and treat it as empty, not crash.
         if not isinstance(value, list):
             self.logger.error("sly_data[%r] is a %s, not a list; ignoring it", key, type(value).__name__)
             return []
+        # The list itself, not a copy, so a caller's remove or insert changes the queue in sly_data.
         return value
 
     def pending(self) -> list[tuple[str, tuple[str, str]]]:
         """:return: (text, (start_date, end_date)) per valid confirmed request, in order; invalid ones are logged."""
         pending: list[tuple[str, tuple[str, str]]] = []
+        # Parse each confirmed text for its dates; a text that does not parse is skipped, so it can never match.
         for text in self.texts():
             try:
                 pending.append((text, PtoSpec.dates(str(text))))
@@ -140,8 +144,10 @@ class IntentQueue:
         """
         pending: list[tuple[str, tuple[str, str]]] = self.pending()
         expected: list[tuple[str, str]] = [dates for _text, dates in pending]
+        # Nothing confirmed: any booking is unexpected, and all of its dates are unmatched.
         if not pending:
             return self.result(self.UNEXPECTED_CALL, found, expected, found)
+        # No dates in the expected format: nothing to match, so the booking cannot be checked.
         if not found:
             return self.result(self.NO_DATES, found, expected, [])
         # The tool books one range, so look for the waiting request with exactly the call's first range.
@@ -202,11 +208,13 @@ class IntentQueue:
         :param create: Add the reservations to sly_data if absent, so a new one can be written into them.
         :return: The live reservations by call id ({text, index}), changed in place; empty if absent or invalid.
         """
+        # A writer (label_call) needs the real dict in sly_data, so create it; a reader must not add the key.
         if create and self.sly_data.get(self.RESERVED_KEY) is None:
             self.sly_data[self.RESERVED_KEY] = {}
         value: Any = self.sly_data.get(self.RESERVED_KEY)
         if value is None:
             return {}
+        # Not a dict: log it and treat it as empty, as live_list does for the lists.
         if not isinstance(value, dict):
             self.logger.error("sly_data[%r] is a %s, not a dict; ignoring it", self.RESERVED_KEY, type(value).__name__)
             return {}
@@ -219,6 +227,7 @@ class IntentQueue:
 
     def texts_for_release(self) -> list[str]:
         """:return: The live queue list, created if absent, so a released request can be put back in it."""
+        # A safeguard: the queue is there whenever a request was reserved from it, but if not, start a new one.
         if self.sly_data.get(self.KEY) is None:
             self.sly_data[self.KEY] = []
         return self.texts()
@@ -228,12 +237,14 @@ class IntentQueue:
         :return: (start_date, end_date) of each request taken off the queue this turn: booked, being booked or held.
             Invalid entries are logged.
         """
+        # Everything this turn took off the queue, wherever it went: booked, still reserved, or held.
         taken: list[str] = (
             self.booked()
             + [str(reservation.get("text")) for reservation in self.reserved().values()]
             + [str(entry.get("text")) for entry in self.held() if isinstance(entry, dict)]
         )
         dates: list[tuple[str, str]] = []
+        # Parse each text for its dates, as pending() does for the queue.
         for text in taken:
             try:
                 dates.append(PtoSpec.dates(str(text)))
@@ -250,6 +261,7 @@ class IntentQueue:
         Forget what this turn booked, so the next turn's hops start from nothing confirmed. Resolve every reservation
         first (IntentMonitorMiddleware.aafter_agent): one left here is dropped. Held requests stay, for the client.
         """
+        # The queue is not cleared here: a request still in it was recorded as not_executed (aafter_agent).
         self.sly_data.pop(self.BOOKED_KEY, None)
         self.sly_data.pop(self.RESERVED_KEY, None)
 

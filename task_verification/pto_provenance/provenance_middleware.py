@@ -153,6 +153,7 @@ class ProvenanceMiddleware(AgentMiddleware):
 
     def file_verdict(self, call_id: str, verification: dict[str, Any]) -> None:
         """File the verdict in sly_data by the agent's call id, for the intent monitor; the agent never sees it."""
+        # Only the verdict and problems: the rows and overlaps stay in the graph, not in sly_data.
         verdicts: dict[str, Any] = self.sly_data.setdefault(self.VERDICTS_KEY, {})
         verdicts[call_id] = {"verdict": verification.get("verdict"), "problems": verification.get("problems")}
 
@@ -187,6 +188,7 @@ class ProvenanceMiddleware(AgentMiddleware):
         :return: The verification node's data: the verdict, plus the rows and overlapping bookings it rests on, so
             the evidence for the verdict is covered by the graph's hashes.
         """
+        # This call's rows, found by the key only it had, then any earlier booking those rows overlap.
         rows: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.requests_with_key, key)
         overlapping: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.overlapping_requests, rows, key)
         verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows, overlapping)
