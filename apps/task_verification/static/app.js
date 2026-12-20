@@ -239,8 +239,8 @@ class VerifierPage {
             bubble.appendChild(this.a2aChip(a2a));
         }
         if (calls.length) {
-            // Each booking's own A2A label, paired with its verification in the order both happened this turn.
-            bubble.appendChild(this.verdictChips(calls, hops.filter((hop) => hop.booking && hop.callee)));
+            // Each booking's own A2A label, paired with its verification by tool call id (DemoSnapshot.calls).
+            bubble.appendChild(this.verdictChips(calls));
         }
         this.activePath = [];
         this.drawGraph();
@@ -520,19 +520,19 @@ class VerifierPage {
         return banner;
     }
 
-    verdictChips(calls, bookingHops = []) {
+    verdictChips(calls) {
         const box = document.createElement("div");
         box.className = "verdict-chips";
-        calls.forEach((call, index) => {
+        calls.forEach((call) => {
             const chip = document.createElement("button");
-            const hop = bookingHops[index];
-            chip.className = `verdict-chip ${call.verdict}` + (hop ? " paired" : "");
+            const label = call.a2a_label;  // the monitor's label for this same call, or null
+            chip.className = `verdict-chip ${call.verdict}` + (label ? " paired" : "");
             chip.innerHTML = `<strong>Verifier: ${this.esc(VerifierPage.VERDICT_LABELS[call.verdict] || call.verdict)}</strong>`;
-            if (hop) {
+            if (label) {
                 // The verifier checks the tool against the database; A2A checks the booking against what was confirmed.
-                const tone = VerifierPage.HOP_TONE[hop.label] || "";
+                const tone = VerifierPage.HOP_TONE[label] || "";
                 chip.innerHTML += `<span class="a2a-part ${tone}">A2A: `
-                    + `${this.esc(VerifierPage.HOP_LABELS[hop.label] || hop.label)}</span>`;
+                    + `${this.esc(VerifierPage.HOP_LABELS[label] || label)}</span>`;
             }
             chip.addEventListener("click", () => this.showRequest(call.number));
             box.appendChild(chip);

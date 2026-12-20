@@ -159,6 +159,7 @@ class IntentMonitorMiddleware(AgentMiddleware):
         hop: dict[str, Any] = {
             "agent": self.agent,
             "callee": name,
+            "call_id": call_id,  # ties this hop to the call's verification (its tool_call's llm_call_id)
             "booking": is_booking,
             "mode": args.get("mode"),  # AAOSA's Determine / Fulfill / Follow up, for agent calls
             "comparator": HopDates.COMPARATOR,
@@ -198,7 +199,14 @@ class IntentMonitorMiddleware(AgentMiddleware):
         queue: IntentQueue = IntentQueue(self.sly_data)
         # A booking still reserved never got a verdict (its tool raised): hold it for the employee.
         for call_id in queue.unresolved():
-            unsettled: dict[str, Any] = {"agent": self.agent, "callee": "", "booking": True, "mode": None, "args": {}}
+            unsettled: dict[str, Any] = {
+                "agent": self.agent,
+                "callee": "",
+                "call_id": call_id,
+                "booking": True,
+                "mode": None,
+                "args": {},
+            }
             self.settle(queue, call_id, None, unsettled)
         # A request still waiting was confirmed but never booked: record it as not_executed.
         for leftover in queue.leftovers():

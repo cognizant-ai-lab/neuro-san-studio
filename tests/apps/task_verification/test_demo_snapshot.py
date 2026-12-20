@@ -17,6 +17,7 @@
 import asyncio
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,7 @@ from task_verification.pto_provenance.anchor_log import AnchorLog
 from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.hr_database import HrDatabase
 from task_verification.pto_provenance.intent_monitor_middleware import IntentMonitorMiddleware
+from task_verification.pto_provenance.intent_queue import IntentQueue
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
 
@@ -222,6 +224,47 @@ class TestDemoSnapshot:
         shown: dict[str, Any] = self.snapshot().get("hops")[0]
         assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("held", False, [])
         assert shown.get("problems") == ["tool reported success but no row was written"]
+
+    @staticmethod
+    def book(
+        monitor: IntentMonitorMiddleware, provenance: ProvenanceMiddleware, call_id: str, dates: list[str]
+    ) -> None:
+        """One booking call through both middlewares, the monitor outermost as in the HOCON, and the real tool."""
+        args: dict[str, str] = {"employee_id": "E-1042", "start_date": dates[0], "end_date": dates[1]}
+        request = ToolCallRequest(
+            tool_call={"name": "ScheduleLeaveAPI", "args": args, "id": call_id}, tool=None, state={}, runtime=None
+        )
+        inner = partial(provenance.awrap_tool_call, handler=TestDemoSnapshot.run_tool)
+        asyncio.run(monitor.awrap_tool_call(request, inner))
+
+    def test_each_verdict_shows_its_own_bookings_a2a_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        A blocked attempt, then a held booking, then a verified one. The blocked attempt has a hop but no verdict, and
+        the held booking has two hops, so pairing by position would show the blocked attempt's drift on the held
+        booking. Pairing by tool call id gives each verdict its own booking's label.
+        """
+        dec: list[str] = ["2026-12-22", "2026-12-26"]
+        jan: list[str] = ["2027-01-05", "2027-01-09"]
+        texts: list[str] = [f"request: pto\nstart_date: {start}\nend_date: {end}" for start, end in (dec, jan)]
+        sly_data: dict[str, Any] = {IntentQueue.KEY: texts}
+        monitor = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        provenance = ProvenanceMiddleware(tools=["ScheduleLeaveAPI"], sly_data=sly_data)
+
+        self.book(monitor, provenance, "blocked", ["2026-12-23", "2026-12-26"])  # not confirmed: drift, never runs
+        monkeypatch.setenv("PTO_FAULT", "no_write")  # says submitted, writes nothing: not_verified, so held
+        self.book(monitor, provenance, "held", dec)
+        monkeypatch.delenv("PTO_FAULT")
+        self.book(monitor, provenance, "verified", jan)
+
+        calls: list[dict[str, Any]] = self.snapshot().get("calls")
+        shown: dict[str, tuple[Any, Any]] = {
+            call.get("call_id"): (call.get("verdict"), call.get("a2a_label")) for call in calls
+        }
+        assert shown == {
+            "llm-call": ("verified", None),  # the fixture's booking, made without the monitor
+            "held": ("not_verified", "held"),
+            "verified": ("verified", "match"),
+        }
 
     def test_hop_with_null_dates_is_shown_as_damage(self) -> None:
         """The same damage as args: null, on a hop: the hop is labeled malformed, and its node is flagged too."""

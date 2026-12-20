@@ -235,6 +235,7 @@ class DemoSnapshot:
             "hash": node.get("hash"),
             "agent": data.get("agent"),
             "callee": data.get("callee"),
+            "call_id": str(data.get("call_id") or ""),  # the call it checked; empty for a not_executed leftover
             "booking": data.get("booking"),
             "mode": data.get("mode"),
             "label": cls.MALFORMED_HOP if malformed else data.get("label"),
@@ -266,7 +267,10 @@ class DemoSnapshot:
         return isinstance(value, dict) and isinstance(value.get("text"), str) and cls.is_date_pair(value.get("dates"))
 
     def calls(self, graph: ProvenanceGraph) -> list[dict[str, Any]]:
-        """:return: One entry per verification: its steps, what was asked, said and written, and the verdicts."""
+        """
+        :return: One entry per verification: its steps, what was asked, said and written, the verdicts, and a2a_label:
+            the intent monitor's label for the same call (None if it has none).
+        """
         by_hash: dict[str, dict[str, Any]] = {node.get("hash"): node for node in graph.nodes}
         replies: dict[str, dict[str, Any]] = {
             self.readable_data(node).get("idempotency_key"): node
@@ -275,10 +279,28 @@ class DemoSnapshot:
         }
         anchored: set[str] = self.anchored_heads(graph.run_id)
         verifications: list[dict[str, Any]] = [node for node in graph.nodes if node.get("kind") == "verification"]
-        return [
+        labels: dict[str, str] = self.booking_labels(graph)
+        calls: list[dict[str, Any]] = [
             self.call(number, verification, by_hash, replies, anchored)
             for number, verification in enumerate(verifications, start=1)
         ]
+        # Paired by the tool call's id, not by position: a blocked booking has a hop but no verification, and a held
+        # one has two hops, so the n-th hop is not the n-th verification's.
+        return [
+            {**call, "a2a_label": labels.get(call.get("call_id")) if call.get("call_id") else None} for call in calls
+        ]
+
+    @classmethod
+    def booking_labels(cls, graph: ProvenanceGraph) -> dict[str, str]:
+        """:return: The latest booking hop's label for each call id; a held hop comes after its match, so it wins."""
+        labels: dict[str, str] = {}
+        for node in graph.nodes:
+            if node.get("kind") != "hop_check":
+                continue
+            hop: dict[str, Any] = cls.hop_entry(node)
+            if hop.get("booking") and hop.get("call_id"):
+                labels[hop.get("call_id")] = hop.get("label")
+        return labels
 
     @classmethod
     def call(
@@ -310,6 +332,8 @@ class DemoSnapshot:
             "query": HrDatabaseView.VERIFIER_QUERY.replace("?", f"'{key}'"),
             "overlapping": data.get("overlapping", []),
             "number": number,
+            # The id the model gave this tool call (ProvenanceMiddleware step 3); the monitor's hops carry it too.
+            "call_id": str(cls.readable_data(call).get("llm_call_id") or ""),
             "time": verification.get("time"),
             "hash": verification.get("hash"),
             "key": key,
