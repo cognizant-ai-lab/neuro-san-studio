@@ -275,12 +275,12 @@ class VerifierPage {
         if (this.turn || !this.emit("confirm", {specs})) {
             return;
         }
-        box.classList.add("decided");
-        box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+        this.retire(box);
         this.startTurn("I confirm the proposed leave. Please book it.", false);
     }
 
     startTurn(text, fresh) {
+        this.retireProposals();
         const hadMessages = this.byId("messages").querySelector(".message") !== null;
         this.byId("empty-chat").hidden = true;
         if (fresh && hadMessages) {
@@ -439,12 +439,22 @@ class VerifierPage {
             </div>`;
         box.querySelector('[data-action="confirm"]').addEventListener("click",
             () => this.confirm(box, proposal.specs.map((spec) => spec.text)));
-        box.querySelector('[data-action="discard"]').addEventListener("click", () => {
-            box.classList.add("decided");
-            box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
-        });
+        box.querySelector('[data-action="discard"]').addEventListener("click", () => this.retire(box));
         this.byId("messages").appendChild(box);
         this.scrollChat();
+    }
+
+    retireProposals() {
+        // A proposal answers only the turn that made it: once another turn starts, its buttons go, so an old box
+        // cannot confirm requests the conversation has moved past. Held boxes are alerts with no buttons.
+        const open = this.byId("messages").querySelectorAll(".proposal:not(.held):not(.decided)");
+        open.forEach((box) => this.retire(box));
+    }
+
+    retire(box) {
+        // Greys a proposal box out and disables its buttons: confirmed, discarded or outdated.
+        box.classList.add("decided");
+        box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
     }
 
     onHeld(held) {
@@ -472,10 +482,14 @@ class VerifierPage {
         if (!problems.length) {
             return {tone: "good", text: "A2A: every hop matches what you confirmed"};
         }
+        // A blocked booking never ran, so it has no verifier chip: count it apart, so the chip says it was stopped.
         const counts = {};
-        problems.forEach((hop) => { counts[hop.label] = (counts[hop.label] || 0) + 1; });
+        problems.forEach((hop) => {
+            const key = hop.blocked ? `blocked:${hop.label}` : hop.label;
+            counts[key] = (counts[key] || 0) + 1;
+        });
         const text = Object.entries(counts).map(([label, count]) => this.a2aPhrase(label, count)).join(", ");
-        const bad = problems.some((hop) => VerifierPage.HOP_TONE[hop.label] === "bad");
+        const bad = problems.some((hop) => hop.blocked || VerifierPage.HOP_TONE[hop.label] === "bad");
         return {tone: bad ? "bad" : "warn", text: `A2A: ${text}`};
     }
 
@@ -490,6 +504,13 @@ class VerifierPage {
             held: ["booking held for your check", "bookings held for your check"],
             malformed: ["damaged hop record", "damaged hop records"],
         };
+        if (label.startsWith("blocked:")) {
+            // A booking the monitor stopped before the tool ran (IntentMonitorMiddleware), with the reason.
+            const reasons = {drift: "other dates", unexpected_call: "not confirmed", no_dates: "no checkable dates"};
+            const reason = label.slice("blocked:".length);
+            const attempts = count === 1 ? "booking attempt" : "booking attempts";
+            return `${count} ${attempts} blocked (${reasons[reason] || reason})`;
+        }
         const [one, many] = phrases[label] || [label, label];
         return `${count} ${count === 1 ? one : many}`;
     }
@@ -778,7 +799,7 @@ class VerifierPage {
         }
         const tone = VerifierPage.HOP_TONE[entry.label] || "";
         const route = entry.callee ? `${entry.agent} → ${entry.callee}` : `${entry.agent}: end of turn`;
-        const kind = entry.booking ? "booking" : (entry.mode || "");
+        const kind = entry.booking ? (entry.blocked ? "booking attempt" : "booking") : (entry.mode || "");
         let detail = "";
         if (entry.label === "malformed") {
             detail = `<span class="wrong">${this.esc(entry.malformed.join("; "))}</span>`;
