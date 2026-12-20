@@ -215,6 +215,8 @@ class TestIntentMonitorMiddleware:
 
         assert [hop.get("label") for hop in self.hops()] == ["match", "match"]
         assert sly_data.get(IntentQueue.BOOKED_KEY) == [self.DEC]
+        assert sly_data.get(IntentQueue.KEY) == []  # used up by the verified retry, not left for a third booking
+        assert not IntentQueue(sly_data).unresolved()  # the retry's reservation was settled
 
     def test_unverified_booking_is_held_for_the_employee(self) -> None:
         """
