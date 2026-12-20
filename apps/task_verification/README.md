@@ -99,8 +99,9 @@ In the chat, each answer gets an A2A line for the turn, each booking shows both 
 
 A booking the employee did not confirm is blocked: the tool never runs, and its hop shows "blocked, not booked" beside
 the label that says why. Agent hops are only labeled. A booking the verifier cannot confirm is held: a box in the chat
-shows the leave and the verifier's problems, with Book again (a new confirmation) and Leave it, so the employee
-decides. A Tool Fault Switch fault such as `no_write` shows this. The Requests panel still shows the verifier's
+shows the leave and the verifier's problems, as an alert only: it offers no retry, because a booking that failed
+verification may already be in the database (`duplicate` writes it twice), and booking it again could double-book.
+A Tool Fault Switch fault such as `no_write` or `duplicate` shows this. The Requests panel still shows the verifier's
 verdict for each booking. The Agent Fault Switch adds a simulated prompt injection to one agent
 (see the prototype's README), so the monitor can be shown catching it; Reset Demo turns it off.
 

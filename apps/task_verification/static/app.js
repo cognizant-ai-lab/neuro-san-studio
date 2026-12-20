@@ -448,24 +448,15 @@ class VerifierPage {
     }
 
     onHeld(held) {
-        // A booking the verifier could not confirm: the employee decides. Book again sends it as a new confirmation.
+        // A booking the verifier could not confirm: an alert only, with no retry. The booking may already be in the
+        // database (a duplicate write, for one), so booking it again could double-book; the employee checks there.
         const box = document.createElement("div");
         box.className = "proposal held";
         const items = held.specs.map((spec) => `<li><strong>${this.esc(spec.label)}</strong>`
             + `<span class="held-problems">${this.esc(spec.problems.join("; "))}</span>`
             + `<pre>${this.esc(spec.text)}</pre></li>`).join("");
         box.innerHTML = `<div class="proposal-head">Held: the booking could not be verified</div><ul>${items}</ul>
-            <div class="held-note">Check the HR database before booking again.</div>
-            <div class="proposal-buttons">
-                <button class="button" type="button" data-action="book-again">Book again</button>
-                <button class="button ghost" type="button" data-action="leave">Leave it</button>
-            </div>`;
-        box.querySelector('[data-action="book-again"]').addEventListener("click",
-            () => this.confirm(box, held.specs.map((spec) => spec.text)));
-        box.querySelector('[data-action="leave"]').addEventListener("click", () => {
-            box.classList.add("decided");
-            box.querySelectorAll("button").forEach((button) => { button.disabled = true; });
-        });
+            <div class="held-note">Check the HR database: this booking may have been written anyway.</div>`;
         this.byId("messages").appendChild(box);
         this.scrollChat();
     }
