@@ -1,0 +1,153 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+import asyncio
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import pytest
+from langchain_core.messages import ToolMessage
+from langgraph.prebuilt.tool_node import ToolCallRequest
+
+from apps.task_verification.agent_chat import AgentChat
+from apps.task_verification.demo_snapshot import DemoSnapshot
+from apps.task_verification.record_tamperer import RecordTamperer
+from apps.task_verification.verifier_app import VerifierApp
+from task_verification.pto_provenance.anchor_log import AnchorLog
+from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
+from task_verification.pto_provenance.hr_database import HrDatabase
+from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
+from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
+
+
+class TestDemoSnapshot:
+    """
+    The demo page reads a record a forger may have edited into any shape: it must show the damage, never fail on it.
+
+    Each test books one real call through the middleware, then damages the saved record the way the page's node
+    editor does (RecordTamperer.edit), and reads it back the way the page does (DemoSnapshot, VerifierApp).
+    """
+
+    ARGS: dict[str, str] = {"employee_id": "E-1042", "start_date": "2026-12-03", "end_date": "2026-12-03"}
+
+    @pytest.fixture(autouse=True)
+    def fresh_files(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Runs before each test: throwaway files, a server that has seen no graph yet, and one booked call."""
+        record: Path = tmp_path / "live_record.json"
+        monkeypatch.setattr(HrDatabase, "PATH", tmp_path / "hr.db")
+        monkeypatch.setattr(AnchorLog, "PATH", tmp_path / "anchors.jsonl")
+        monkeypatch.setattr(ProvenanceMiddleware, "LIVE_RECORD", record)
+        monkeypatch.setattr(VerifierApp, "RECORD", record)
+        monkeypatch.setattr(ProvenanceGraph, "_active", None)
+        monkeypatch.setattr(ProvenanceMiddleware, "_in_use", None)
+        monkeypatch.delenv("PTO_FAULT", raising=False)
+        HrDatabase.reset()
+        tool_call: dict[str, Any] = {"name": "ScheduleLeaveAPI", "args": dict(self.ARGS), "id": "llm-call"}
+        request = ToolCallRequest(tool_call=tool_call, tool=None, state={}, runtime=None)
+        asyncio.run(ProvenanceMiddleware(tools=["ScheduleLeaveAPI"]).awrap_tool_call(request, self.run_tool))
+
+    @staticmethod
+    async def run_tool(request: ToolCallRequest) -> ToolMessage:
+        """Stands in for langchain's handler: runs the real tool and wraps its reply the way langchain does."""
+        reply: Any = await SchedulePto().async_invoke(request.tool_call.get("args"), {})
+        return ToolMessage(content=str(reply), tool_call_id=request.tool_call.get("id"))
+
+    @staticmethod
+    def edit(kind: str, change: dict[str, Any]) -> int:
+        """
+        Change fields of the first node of this kind, as the page's node editor does (hashes left alone).
+
+        :return: The node's index.
+        """
+        record: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        nodes: list[dict[str, Any]] = record.get("nodes")
+        index: int = next(i for i, node in enumerate(nodes) if node.get("kind") == kind)
+        data: dict[str, Any] = {**nodes[index].get("data", {}), **change}
+        RecordTamperer(ProvenanceMiddleware.LIVE_RECORD).edit(index, nodes[index].get("hash"), data, "edit")
+        return index
+
+    @staticmethod
+    def snapshot() -> dict[str, Any]:
+        """:return: The page's view of the saved record."""
+        return DemoSnapshot(ProvenanceMiddleware.LIVE_RECORD).build()
+
+    def test_genuine_record_has_no_damage(self) -> None:
+        """Untouched, every node reads and the re-check judges the call again."""
+        state: dict[str, Any] = self.snapshot()
+        assert state.get("record_error") is None
+        assert all(not node.get("malformed") for node in state.get("record").get("nodes"))
+        call: dict[str, Any] = state.get("calls")[0]
+        assert call.get("damaged") == []
+        assert call.get("recheck").get("verdict") == "verified"
+
+    def test_null_args_is_shown_as_damage(self) -> None:
+        """The reported case: a tool_call saved with "args": null. The page lists it as damaged, not fails on it."""
+        index: int = self.edit("tool_call", {"args": None})
+        state: dict[str, Any] = self.snapshot()
+        node: dict[str, Any] = state.get("record").get("nodes")[index]
+        assert node.get("malformed") == ["args is null, expected an object"]
+        assert node.get("label") == "malformed: args is null, expected an object"
+        assert node.get("data").get("args", "missing") is None  # as on disk, so the editor can put it right
+        call: dict[str, Any] = state.get("calls")[0]
+        assert call.get("damaged") == ["tool_call: args is null, expected an object"]
+        # The re-check is skipped: judging what is left would be a verdict about a request nobody made.
+        assert call.get("recheck").get("verdict") == "unreadable"
+
+    def test_wrong_types_in_a_verification_are_each_named(self) -> None:
+        """A key that is not text and rows that are not a list: both named, and the call is still listed."""
+        self.edit("verification", {"idempotency_key": 5, "rows": None})
+        call: dict[str, Any] = self.snapshot().get("calls")[0]
+        assert call.get("damaged") == [
+            "verification: idempotency_key is a number, expected text",
+            "verification: rows is null, expected a list",
+        ]
+        assert call.get("key") == ""
+        assert call.get("rows") == []
+
+    def test_data_that_is_not_an_object_is_shown_as_damage(self) -> None:
+        """A hand edit of the file can replace a node's whole data; the editor cannot, so write the file directly."""
+        record: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        index: int = next(i for i, node in enumerate(record.get("nodes")) if node.get("kind") == "tool_reply")
+        record.get("nodes")[index]["data"] = None
+        ProvenanceMiddleware.LIVE_RECORD.write_text(json.dumps(record), encoding="utf-8")
+        state: dict[str, Any] = self.snapshot()
+        assert state.get("record").get("nodes")[index].get("malformed") == ["data is null, expected an object"]
+        assert state.get("calls")[0].get("damaged") == []  # the reply is found by its key, which is gone with data
+
+    def test_app_keeps_updating_when_the_record_cannot_be_read(self, caplog: pytest.LogCaptureFixture) -> None:
+        """
+        A shape the snapshot does not handle (a node that is not an object) gives a state without the record and the
+        reason, so the watcher keeps running and the controls keep working; the error is logged once, not every tick.
+        """
+        record: dict[str, Any] = json.loads(ProvenanceMiddleware.LIVE_RECORD.read_text(encoding="utf-8"))
+        record.get("nodes")[0] = 5
+        ProvenanceMiddleware.LIVE_RECORD.write_text(json.dumps(record), encoding="utf-8")
+        app: VerifierApp = VerifierApp(AgentChat("localhost", 0))
+        with caplog.at_level(logging.ERROR):
+            state: dict[str, Any] = app.build_state()
+            app.build_state()
+        assert state.get("record") is None
+        assert state.get("calls") == []
+        assert state.get("record_error").startswith("AttributeError")
+        assert state.get("database").get("requests")  # the rest of the page still shows
+        assert len(caplog.records) == 1
+
+    def test_app_waits_for_a_half_written_record(self) -> None:
+        """A file caught mid-write is not damage: the app sends nothing, and the next tick reads it whole."""
+        ProvenanceMiddleware.LIVE_RECORD.write_text('{"nodes": [', encoding="utf-8")
+        assert VerifierApp(AgentChat("localhost", 0)).build_state() is None
