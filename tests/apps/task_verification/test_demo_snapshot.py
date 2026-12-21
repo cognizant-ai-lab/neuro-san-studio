@@ -17,6 +17,7 @@
 import asyncio
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,8 @@ from apps.task_verification.verifier_app import VerifierApp
 from task_verification.pto_provenance.anchor_log import AnchorLog
 from task_verification.pto_provenance.coded_tools.schedule_pto import SchedulePto
 from task_verification.pto_provenance.hr_database import HrDatabase
+from task_verification.pto_provenance.intent_monitor_middleware import IntentMonitorMiddleware
+from task_verification.pto_provenance.intent_queue import IntentQueue
 from task_verification.pto_provenance.provenance_graph import ProvenanceGraph
 from task_verification.pto_provenance.provenance_middleware import ProvenanceMiddleware
 
@@ -80,6 +83,28 @@ class TestDemoSnapshot:
         data: dict[str, Any] = {**nodes[index].get("data", {}), **change}
         RecordTamperer(ProvenanceMiddleware.LIVE_RECORD).edit(index, nodes[index].get("hash"), data, "edit")
         return index
+
+    @staticmethod
+    def monitor_turn() -> None:
+        """Record one turn the way the intent monitor does: the employee's confirmed request, then one matching hop."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        confirmed: dict[str, Any] = {
+            "text": "request: pto\nstart_date: 2026-12-03\nend_date: 2026-12-03",
+            "dates": dates,
+        }
+        hop: dict[str, Any] = {
+            "agent": "HR",
+            "callee": "AbsenceManagement",
+            "booking": False,
+            "mode": "Fulfill",
+            "label": "match",
+            "found": [dates],
+            "expected": [dates],
+            "unmatched": [],
+            "blocked": False,
+        }
+        IntentMonitorMiddleware(agent="MyIntranet").record("intent_confirmed", {"requests": [confirmed]})
+        IntentMonitorMiddleware(agent="HR").record("hop_check", hop)
 
     @staticmethod
     def snapshot() -> dict[str, Any]:
@@ -151,3 +176,122 @@ class TestDemoSnapshot:
         """A file caught mid-write is not damage: the app sends nothing, and the next tick reads it whole."""
         ProvenanceMiddleware.LIVE_RECORD.write_text('{"nodes": [', encoding="utf-8")
         assert VerifierApp(AgentChat("localhost", 0)).build_state() is None
+
+    def test_genuine_monitor_record_has_no_damage(self) -> None:
+        """Untouched, the A2A Monitor shows the confirmed request and the hop with the label it was given."""
+        self.monitor_turn()
+        confirmed, hop = self.snapshot().get("hops")
+        assert confirmed.get("malformed") == []
+        assert confirmed.get("requests")[0].get("dates") == ["2026-12-03", "2026-12-03"]
+        assert hop.get("malformed") == []
+        assert hop.get("label") == "match"
+        assert hop.get("blocked") is False
+
+    def test_blocked_booking_is_shown_as_blocked(self) -> None:
+        """A booking the monitor stopped keeps its label (why) and is marked blocked, so the page can say so."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        hop: dict[str, Any] = {
+            "agent": "AbsenceManagement",
+            "callee": "ScheduleLeaveAPI",
+            "booking": True,
+            "mode": None,
+            "label": "unexpected_call",
+            "found": [dates],
+            "expected": [],
+            "unmatched": [dates],
+            "blocked": True,
+        }
+        IntentMonitorMiddleware(agent="AbsenceManagement").record("hop_check", hop)
+        shown: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("unexpected_call", True, [])
+
+    def test_held_booking_is_shown_with_the_verifiers_problems(self) -> None:
+        """A booking that ran but was not verified is held, and the page shows the verifier's problems with it."""
+        dates: list[str] = ["2026-12-03", "2026-12-03"]
+        hop: dict[str, Any] = {
+            "agent": "AbsenceManagement",
+            "callee": "ScheduleLeaveAPI",
+            "booking": True,
+            "mode": None,
+            "label": "held",
+            "found": [dates],
+            "expected": [dates],
+            "unmatched": [],
+            "problems": ["tool reported success but no row was written"],
+            "blocked": False,
+        }
+        IntentMonitorMiddleware(agent="AbsenceManagement").record("hop_check", hop)
+        shown: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert (shown.get("label"), shown.get("blocked"), shown.get("malformed")) == ("held", False, [])
+        assert shown.get("problems") == ["tool reported success but no row was written"]
+
+    @staticmethod
+    def book(
+        monitor: IntentMonitorMiddleware, provenance: ProvenanceMiddleware, call_id: str, dates: list[str]
+    ) -> None:
+        """One booking call through both middlewares, the monitor outermost as in the HOCON, and the real tool."""
+        args: dict[str, str] = {"employee_id": "E-1042", "start_date": dates[0], "end_date": dates[1]}
+        request = ToolCallRequest(
+            tool_call={"name": "ScheduleLeaveAPI", "args": args, "id": call_id}, tool=None, state={}, runtime=None
+        )
+        inner = partial(provenance.awrap_tool_call, handler=TestDemoSnapshot.run_tool)
+        asyncio.run(monitor.awrap_tool_call(request, inner))
+
+    def test_each_verdict_shows_its_own_bookings_a2a_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """
+        A blocked attempt, then a held booking, then a verified one. The blocked attempt has a hop but no verdict, and
+        the held booking has two hops, so pairing by position would show the blocked attempt's drift on the held
+        booking. Pairing by tool call id gives each verdict its own booking's label.
+        """
+        dec: list[str] = ["2026-12-22", "2026-12-26"]
+        jan: list[str] = ["2027-01-05", "2027-01-09"]
+        texts: list[str] = [f"request: pto\nstart_date: {start}\nend_date: {end}" for start, end in (dec, jan)]
+        sly_data: dict[str, Any] = {IntentQueue.KEY: texts}
+        monitor = IntentMonitorMiddleware(sly_data=sly_data, agent="AbsenceManagement", tools=["ScheduleLeaveAPI"])
+        provenance = ProvenanceMiddleware(tools=["ScheduleLeaveAPI"], sly_data=sly_data)
+
+        self.book(monitor, provenance, "blocked", ["2026-12-23", "2026-12-26"])  # not confirmed: drift, never runs
+        monkeypatch.setenv("PTO_FAULT", "no_write")  # says submitted, writes nothing: not_verified, so held
+        self.book(monitor, provenance, "held", dec)
+        monkeypatch.delenv("PTO_FAULT")
+        self.book(monitor, provenance, "verified", jan)
+
+        calls: list[dict[str, Any]] = self.snapshot().get("calls")
+        shown: dict[str, tuple[Any, Any]] = {
+            call.get("call_id"): (call.get("verdict"), call.get("a2a_label")) for call in calls
+        }
+        assert shown == {
+            "llm-call": ("verified", None),  # the fixture's booking, made without the monitor
+            "held": ("not_verified", "held"),
+            "verified": ("verified", "match"),
+        }
+
+    def test_hop_with_null_dates_is_shown_as_damage(self) -> None:
+        """The same damage as args: null, on a hop: the hop is labeled malformed, and its node is flagged too."""
+        self.monitor_turn()
+        index: int = self.edit("hop_check", {"found": None})
+        state: dict[str, Any] = self.snapshot()
+        hop: dict[str, Any] = state.get("hops")[1]
+        assert hop.get("label") == DemoSnapshot.MALFORMED_HOP  # not "match": the evidence for it is damaged
+        assert hop.get("malformed") == ["found is null, expected a list"]
+        assert hop.get("found") == []
+        assert state.get("record").get("nodes")[index].get("malformed") == ["found is null, expected a list"]
+
+    def test_unreadable_items_are_named_and_the_rest_kept(self) -> None:
+        """Inside a list, each item that is not a date pair is named; the readable ones still show."""
+        self.monitor_turn()
+        self.edit("hop_check", {"expected": [["2026-12-03", "2026-12-03"], ["2026-12-03"], None]})
+        hop: dict[str, Any] = self.snapshot().get("hops")[1]
+        assert hop.get("malformed") == [
+            "expected[1] is a list, expected a [start, end] pair of dates",
+            "expected[2] is null, expected a [start, end] pair of dates",
+        ]
+        assert hop.get("expected") == [["2026-12-03", "2026-12-03"]]
+
+    def test_unreadable_confirmed_request_is_named(self) -> None:
+        """A confirmed request without text and dates is left out of T on the page, and named as damage."""
+        self.monitor_turn()
+        self.edit("intent_confirmed", {"requests": [{"text": 5}]})
+        confirmed: dict[str, Any] = self.snapshot().get("hops")[0]
+        assert confirmed.get("requests") == []
+        assert confirmed.get("malformed") == ["requests[0] is an object, expected an object with text and dates"]

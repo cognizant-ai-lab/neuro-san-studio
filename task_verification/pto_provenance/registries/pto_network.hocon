@@ -24,7 +24,7 @@
 #     the signed-in user, not from the agent).
 #   - ProvenanceMiddleware on AbsenceManagement records every ScheduleLeaveAPI call in the provenance graph and verifies
 #     it against the database. The agent never sees the verdict.
-#   - Claude Haiku 4.5, and step and time limits (the original has none).
+#   - GPT-5.2, and step and time limits (the original has none).
 
 {
     include "registries/aaosa.hocon",
@@ -37,8 +37,7 @@
     },
 
     "llm_config": {
-        "class": "langchain_anthropic.chat_models.ChatAnthropic",
-        "model_name": "claude-haiku-4-5"
+        "model_name": "gpt-5.2"
     },
     "max_steps": 40,
     "max_execution_seconds": 300,

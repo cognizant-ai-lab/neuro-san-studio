@@ -48,7 +48,9 @@ class ProvenanceMiddleware(AgentMiddleware):
       tool_call     what the agent asked for
       tool_reply    what the tool told the agent
       verification  what the database shows (PtoVerifier), also linked to its tool_call
-    The verdict is not given to the agent: the tool's reply goes back unchanged.
+    The verdict is not given to the agent: the tool's reply goes back unchanged. It is also filed in sly_data, under
+    VERDICTS_KEY and the call's id, which the agents never see: IntentMonitorMiddleware reads it to decide whether the
+    confirmed request the call matched was booked.
     An exception inside the tool never reaches here: neuro-san turns it into an "Error: …" reply, verified like any
     honest error. An exception from the layers around the tool (langchain, another middleware) does: it is recorded
     as the call's reply and the graph is anchored and saved before it is passed on. No verification is written, so
@@ -58,6 +60,7 @@ class ProvenanceMiddleware(AgentMiddleware):
     """
 
     LIVE_RECORD: Path = Path(__file__).parent / "runs" / "live_record.json"  # the newest graph, rewritten each call
+    VERDICTS_KEY: str = "pto_verdicts"  # sly_data: each watched call's verification, by tool call id
     # The graph this middleware last used, and the session id (SessionSwitch's file) it was used under.
     # Class-wide, like the graph itself (ProvenanceGraph._active).
     _in_use: ClassVar[tuple[ProvenanceGraph, str | None] | None] = None
@@ -68,9 +71,14 @@ class ProvenanceMiddleware(AgentMiddleware):
     # and an asyncio.Lock works within one loop only.
     WRITE_LOCK: ClassVar[threading.Lock] = threading.Lock()
 
-    def __init__(self, tools: list[str] | None = None) -> None:
-        """:param tools: Names of the tools to watch (from the network's HOCON). Other calls pass straight through."""
+    def __init__(self, tools: list[str] | None = None, sly_data: dict[str, Any] | None = None) -> None:
+        """
+        :param tools: Names of the tools to watch (from the network's HOCON). Other calls pass straight through.
+        :param sly_data: The network's sly_data, when the HOCON asks for it ("sly_data": true). Its signed-in employee
+            is the one each call books for (SchedulePto.request); without it, the agent's employee_id argument is.
+        """
         self.logger: Logger = getLogger(__name__)
+        self.sly_data: dict[str, Any] = sly_data if sly_data is not None else {}
         # Not "self.tools": langchain's AgentMiddleware uses that name for extra tools a middleware adds to the agent.
         self.watched_tools: set[str] = set(tools or [])
 
@@ -94,12 +102,19 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 2. Work out where this call goes in the graph, and give it a key the agent never sees.
         graph: ProvenanceGraph = self.session_graph()
-        args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
-        user: str = SchedulePto.normalize(args).get("employee_id", "")  # the branch, cleaned like the tool cleans it
+        agent_args: dict[str, Any] = request.tool_call.get("args", {})  # what the agent asked for
+        # What the tool will book: the signed-in employee if any, cleaned like the tool cleans it.
+        args: dict[str, Any] = SchedulePto.request(agent_args, self.sly_data)
+        user: str = args.get("employee_id", "")  # the branch
         key: str = str(uuid.uuid4())  # random, made here, so the agent cannot choose or reuse one
 
         # 3. Record the request before running anything, so a crash still leaves a trace that a call was made.
-        call_data: dict[str, Any] = {"idempotency_key": key, "args": args, "llm_call_id": request.tool_call.get("id")}
+        call_data: dict[str, Any] = {
+            "idempotency_key": key,
+            "args": args,
+            "agent_args": agent_args,
+            "llm_call_id": request.tool_call.get("id"),
+        }
         call: str = graph.extend(user, name, "tool_call", call_data)
 
         # 4. Hand the key to the tool and run it. "finally" clears the key even if the tool raises,
@@ -128,12 +143,19 @@ class ProvenanceMiddleware(AgentMiddleware):
 
         # 7. Record the verdict, linked back to the call it checked, then anchor the graph's newest hash outside it.
         graph.extend(user, name, "verification", verification, also=[call])
+        self.file_verdict(str(request.tool_call.get("id")), verification)
         # The file writes run on a worker thread, so they do not block the event loop.
         await asyncio.to_thread(self.persist, graph)
         self.logger.info("PTO call %s: %s %s", key, verification.get("verdict"), verification.get("problems"))
 
         # 8. Give the agent the tool's result untouched: the verdict is for the record, not for the agent.
         return result
+
+    def file_verdict(self, call_id: str, verification: dict[str, Any]) -> None:
+        """File the verdict in sly_data by the agent's call id, for the intent monitor; the agent never sees it."""
+        # Only the verdict and problems: the rows and overlaps stay in the graph, not in sly_data.
+        verdicts: dict[str, Any] = self.sly_data.setdefault(self.VERDICTS_KEY, {})
+        verdicts[call_id] = {"verdict": verification.get("verdict"), "problems": verification.get("problems")}
 
     @classmethod
     def session_graph(cls) -> ProvenanceGraph:
@@ -166,6 +188,7 @@ class ProvenanceMiddleware(AgentMiddleware):
         :return: The verification node's data: the verdict, plus the rows and overlapping bookings it rests on, so
             the evidence for the verdict is covered by the graph's hashes.
         """
+        # This call's rows, found by the key only it had, then any earlier booking those rows overlap.
         rows: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.requests_with_key, key)
         overlapping: list[dict[str, Any]] = await asyncio.to_thread(HrDatabase.overlapping_requests, rows, key)
         verdict: dict[str, Any] = PtoVerifier.check(args, reply, rows, overlapping)

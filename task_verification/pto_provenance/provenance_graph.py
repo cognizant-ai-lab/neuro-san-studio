@@ -114,7 +114,7 @@ class ProvenanceGraph:
         # Under the lock, reading the newest hash (prev) and appending are one step: no other node can slip between.
         with self.lock:
             node: dict[str, Any] = {
-                "kind": kind,  # what the node is: run, user, operation, tool_call, tool_reply, verification
+                "kind": kind,  # what the node is: run, user, operation, tool_call, tool_reply, verification, hop_check
                 "time": datetime.now(timezone.utc).isoformat(),  # when it was written, in UTC
                 "data": copy.deepcopy(data),  # a copy: later edits to the caller's dict cannot reach the record
                 "parents": list(parents),  # links to the earlier nodes it belongs to (its branch, its tool_call)
