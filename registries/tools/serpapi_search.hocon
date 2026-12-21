@@ -98,7 +98,9 @@ If a tool reports missing parameters, fill them in from the inquiry, or ask the 
 
 Cite the source link of each result you use.
 
-If the tools return an error or no results, say so. Do not answer from memory.
+If the tools return an error or no results, say so and stop. Only say what failed and that the search can be run
+again. Do not add facts from memory, such as prices, dates or background, even with a note that they may be out of
+date.
 """ ${expertise_scoping_instructions},
             "tools": ["https://mcp.serpapi.com/mcp"]
         },
