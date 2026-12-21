@@ -21,6 +21,7 @@
 # You can run this test by doing the following:
 # https://github.dev/cognizant-ai-lab/neuro-san-studio/blob/355_add_smoke_test_using_music_pro_hocon/CONTRIBUTING.md#testing-guidelines
 
+import os
 from unittest import TestCase
 
 import pytest
@@ -321,6 +322,31 @@ class TestIntegrationTestHocons(TestCase, FailFastParamMixin):
         # Call the guts of the dynamic test driver.
         # This will expand the test_hocon file name from the expanded list to
         # include the file basis implied by the __file__ and path_to_basis above.
+        self.DYNAMIC.one_test_hocon(self, test_name, test_hocon)
+
+    # Skipped without SERPAPI_API_KEY; the network also has to be enabled in the manifest and mcp_info.hocon.
+    # Run with: pytest -s -m "integration_tools_serpapi"
+    @parameterized.expand(
+        DynamicHoconUnitTests.from_hocon_list(
+            [
+                "tools/serpapi_search/most_cited_rag_papers.hocon",
+                # List more hocon files as they become available here.
+            ]
+        ),
+        skip_on_empty=True,
+    )
+    @pytest.mark.integration
+    @pytest.mark.integration_tools_serpapi
+    @pytest.mark.skipif(not os.environ.get("SERPAPI_API_KEY"), reason="Needs SERPAPI_API_KEY and the network enabled")
+    def test_hocon_tools_serpapi(self, test_name: str, test_hocon: str):
+        """
+        Test method for a single parameterized test case specified by a hocon file.
+        Arguments to this method are given by the iteration that happens as a result
+        of the magic of the @parameterized.expand annotation above.
+
+        :param test_name: The name of a single test.
+        :param test_hocon: The hocon file of a single data-driven test case.
+        """
         self.DYNAMIC.one_test_hocon(self, test_name, test_hocon)
 
     @parameterized.expand(

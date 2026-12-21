@@ -9,9 +9,11 @@ Neuro SAN offers search capability via the following search engines:
 5. [Google Custom Search Engine](#google-custom-search-engine) — Search using Google Custom Search Engine
 6. [Google Serper](#google-serper) — Search using Google Serper API with advanced filtering
 7. [OpenAI Search](#openai-search) — Web search via OpenAI's search tool
-8. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
-9. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
-10. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
+8. [SerpApi Search](#serpapi-search) — Google, Maps, Shopping, Flights, Hotels, Amazon, YouTube and more
+   via the SerpApi MCP server
+9. [Serply Search](#serply-search) — Google web, News and Scholar results via the Serply MCP server
+10. [Tavily Search](#tavily-search) — AI-optimized search using Tavily API
+11. [You.com Search](#youcom-search) — Web search, content extraction, and AI research via You.com MCP server
 
 See also: [Comparison of Search Tools](#comparison-of-search-tools)
 
@@ -204,6 +206,67 @@ _Example Usage in Neuro San Studio:_
 - [openai\_web\_search.hocon](../registries/tools/openai_web_search.hocon),
 - available as a tool in [toolbox\_info.hocon](../neuro_san_studio/toolbox/toolbox_info.hocon)
 
+## SerpApi Search
+
+SerpApi (serpapi.com) is a real-time search engine results API. It does not run a search engine of its own: it
+fetches the results page of the engine you choose and returns it as structured JSON or Markdown. Beyond Google web
+results, it covers 200+ engines, including Google verticals such as Google Maps, Google News, Google Shopping,
+Google Scholar, Google Jobs and Google Flights, and other engines such as Bing, DuckDuckGo, Amazon, eBay and YouTube.
+
+It integrates with Neuro SAN via the Model Context Protocol (MCP) through a single MCP server at
+`https://mcp.serpapi.com/mcp`. Rather than one tool per vertical, the server has one search tool that takes the
+engine as an argument, and the `tools` list in `mcp_info.hocon` is set to these two tools:
+
+- **`search`** — Runs a search on the engine named in `params.engine`, such as `google`, `google_maps`,
+  `google_shopping`, `google_scholar`, `amazon` or `youtube`. The other parameters are those of that engine's API,
+  such as `params.q` for the query. Set `params.output` to `"md"` to receive Markdown, which uses fewer tokens than
+  JSON. When required parameters are missing, for example the dates of a Google Flights search, the tool reports
+  which ones so the agent can fill them in or ask the user.
+- **`extract`** — Reads a page URL and returns its content as JSON or Markdown, so the agent can read a result
+  page without a separate fetch tool.
+
+The server also exposes `search_table` and `search_dashboard`, which render results as an interactive UI in hosts
+that support MCP Apps. They are left out of the `tools` list because they do not help inside an agent network.
+
+The server publishes each engine's parameters as MCP resources (`serpapi://engines/<engine>`), but neuro-san does
+not read MCP resources, so the agent cannot look them up. The network's instructions list the parameter names for
+the engines it uses instead; add an engine's parameters there before relying on a new engine.
+
+Compared with [Serply](#serply-search), which covers Google web, News, Scholar, Maps and Jobs, SerpApi adds:
+
+- Google Shopping, Google Flights and Google Hotels, for prices, fares and room rates.
+- Engines beyond Google, such as Amazon, eBay, YouTube, Bing and DuckDuckGo, through the same `search` tool.
+- Page extraction through `extract`.
+
+![SerpApi](./images/SerpApi.png)
+
+_Getting a Free API Key:_
+
+1. Sign up at [https://serpapi.com/users/sign\_up?plan=free](https://serpapi.com/users/sign_up?plan=free)
+2. The free plan includes **250 searches per month**
+3. Get your API key at [https://serpapi.com/manage-api-key](https://serpapi.com/manage-api-key)
+4. Set it using the `SERPAPI_API_KEY` environment variable
+5. The list of engines and their parameters is at
+   [https://serpapi.com/search-engine-apis](https://serpapi.com/search-engine-apis)
+
+_MCP Configuration:_
+
+SerpApi is integrated as an MCP server. To enable it, uncomment the SerpApi section in
+[mcp\_info.hocon](../neuro_san_studio/mcp/mcp_info.hocon)
+and set the `SERPAPI_API_KEY` environment variable.
+
+The block sends the key as an `Authorization: Bearer` header. The server also accepts the key in the URL path, but
+the header keeps it out of URLs and request logs.
+
+The server's own documentation, including the tool arguments, is at
+[https://serpapi.com/mcp](https://serpapi.com/mcp).
+
+_Example Usage in Neuro San Studio:_
+
+- [serpapi\_search.hocon](../registries/tools/serpapi_search.hocon), described in
+  [SerpApi Search](examples/tools/serpapi_search.md),
+- see also [MCP server configuration](../neuro_san_studio/mcp/mcp_info.hocon)
+
 ## Serply Search
 
 Serply (serply.io) is a third-party Google Search API service. Like Serper, it does not run a search engine of its
@@ -343,6 +406,7 @@ _Example Usage in Neuro San Studio:_
 | Google | Lets you build a search engine tailored to specific websites or topics | Yes | Google’s index (simpler ranking, limited personalization) | Yes |
 | Serper | Third-party Google Search API service that scrapes Google Search results in JSON format | No | Real Google Search results via scraping | Yes |
 | OpenAI | Built-in web search system used by ChatGP | No | Uses Bing API + other sources | No |
+| SerpApi | Real-time search engine results API that reaches Google, Google Maps, Shopping, Scholar, Amazon, YouTube and 200+ other engines through one MCP search tool | No | Real-time results from each engine, returned as structured JSON or Markdown | Yes |
 | Serply | Third-party Google Search API service that returns Google web, News and Scholar results via MCP | No | Real Google Search results via scraping | Yes |
 | Tavily | Search API designed specifically for LLMs, AI agents, and automation | No | Mix of search providers + own crawlers + extraction pipeline | Yes |
 | You.com | Developer-focused search platform with web search, content extraction, and AI research via MCP | No | Own search index + multiple web sources + AI synthesis | Yes |
@@ -362,6 +426,7 @@ The cost and rate limit comparison is provided in the table below.
 | Google Search | Yes<br>100 searches/day | Yes<br>$5 for 1,000 queries<br>10,000 queries/day |
 | Google Serper | Yes<br>2,500 queries (one-time) | Yes<br>$50, 50k queries, 50 queries/sec |
 | OpenAI Search | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits | Yes (Internal to ChatGPT)<br>Check OpenAI rate limits |
+| SerpApi Search | Yes<br>250 searches/month<br>50 searches/hour | Yes<br>Starter: $25/month for 1,000 searches<br>Developer: $75/month for 5,000 searches<br>Production: $150/month for 15,000 searches<br>Only successful searches count; cached searches are free |
 | Serply Search | Yes<br>2,500 credits in the first 30 days<br>No credit card required | Yes<br>Prepaid packs that never expire, from $5 for 2,500 credits ($2.00 per 1,000 requests) down to $0.75 per 1,000 requests<br>1 credit = 1 successful uncached request |
 | Tavily Search | Yes<br>1,000 API credits/month | Yes<br>Pay-as-you-go: $0.008 per credit<br>Monthly plans: $0.0075 - $0.005 per credit |
 | You.com Search | Yes<br>$100 in free credits<br>No credit card required | Yes<br>Web Search: $5 per 1,000 calls<br>Contents: $1 per 1,000 pages<br>Research: from ~$6.50 per 1,000 calls |
@@ -374,6 +439,7 @@ Links for cost and rate limit comparison data:
 2. [Firecrawl Search](https://www.firecrawl.dev/pricing)
 3. [Google Search](https://support.google.com/programmable-search/answer/9069107?hl=en)
 4. [Google Serper](https://serper.dev/)
-5. [Serply Search](https://serply.io/pricing)
-6. [Tavily Search](https://www.tavily.com/#pricing)
-7. [You.com Search](https://you.com/pricing)
+5. [SerpApi Search](https://serpapi.com/pricing)
+6. [Serply Search](https://serply.io/pricing)
+7. [Tavily Search](https://www.tavily.com/#pricing)
+8. [You.com Search](https://you.com/pricing)

@@ -1,0 +1,62 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+# This file defines everything necessary for a data-driven test.
+# The schema specifications for this file are documented here:
+# https://github.com/cognizant-ai-lab/neuro-san/blob/main/docs/test_case_hocon_reference.md
+#
+# Needs SERPAPI_API_KEY, the SerpApi entry in neuro_san_studio/mcp/mcp_info.hocon uncommented and
+# "tools/serpapi_search.hocon" set to true in registries/tools/manifest.hocon.
+# Citation counts change daily, so the check is a gist rather than fixed keywords.
+
+{
+    # Describes what agent to test against.
+    "agent": "tools/serpapi_search",
+
+    # success_ratio is useful for passing to the assessor to find out why
+    # a test is intermittently failing. Sometimes it's the agent prompt, but
+    # sometimes it's the test itself.
+    "success_ratio": "1/1",
+
+    # Interactions are a series of dictionaries with request elements paired with
+    # descriptions of response checks.
+    "interactions": [
+        {
+            # Timeout for each interaction.
+            # It's also possible to have a timeout_in_seconds for the entire test.
+            "timeout_in_seconds": 180,
+
+            # This is what we send as input to streaming_chat()
+            "text": "Find the most cited papers on retrieval-augmented generation.",
+
+            # The response block treats how we are going to test what comes back
+            "response": {
+
+                # Text block says how we are going to examine the text of the response.
+                "text": {
+
+                    # Gist says we are going to ask an LLM about how the response
+                    # matches up to our description of acceptance criteria.
+                    # Each component of the list needs to pass muster in order to pass.
+                    "gist": ["""
+Lists at least two papers about retrieval-augmented generation by title, and gives a link or a citation
+count for at least one of them.
+                             """]
+                }
+            }
+        }
+    ]
+}
