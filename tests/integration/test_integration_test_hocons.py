@@ -21,6 +21,7 @@
 # You can run this test by doing the following:
 # https://github.dev/cognizant-ai-lab/neuro-san-studio/blob/355_add_smoke_test_using_music_pro_hocon/CONTRIBUTING.md#testing-guidelines
 
+import os
 from unittest import TestCase
 
 import pytest
@@ -323,7 +324,7 @@ class TestIntegrationTestHocons(TestCase, FailFastParamMixin):
         # include the file basis implied by the __file__ and path_to_basis above.
         self.DYNAMIC.one_test_hocon(self, test_name, test_hocon)
 
-    # Not marked "integration": the network needs SERPAPI_API_KEY and is disabled in the manifest.
+    # Skipped without SERPAPI_API_KEY; the network also has to be enabled in the manifest and mcp_info.hocon.
     # Run with: pytest -s -m "integration_tools_serpapi"
     @parameterized.expand(
         DynamicHoconUnitTests.from_hocon_list(
@@ -334,7 +335,9 @@ class TestIntegrationTestHocons(TestCase, FailFastParamMixin):
         ),
         skip_on_empty=True,
     )
+    @pytest.mark.integration
     @pytest.mark.integration_tools_serpapi
+    @pytest.mark.skipif(not os.environ.get("SERPAPI_API_KEY"), reason="Needs SERPAPI_API_KEY and the network enabled")
     def test_hocon_tools_serpapi(self, test_name: str, test_hocon: str):
         """
         Test method for a single parameterized test case specified by a hocon file.

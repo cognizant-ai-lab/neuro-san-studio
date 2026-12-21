@@ -97,6 +97,8 @@ The extract tool takes a params object with url set to the page to read. Set par
 If a tool reports missing parameters, fill them in from the inquiry, or ask the user for them.
 
 Cite the source link of each result you use.
+
+If the tools return an error or no results, say so. Do not answer from memory.
 """ ${expertise_scoping_instructions},
             "tools": ["https://mcp.serpapi.com/mcp"]
         },

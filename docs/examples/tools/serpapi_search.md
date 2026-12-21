@@ -98,8 +98,7 @@ Citation counts change daily; the numbers come from the Scholar results at the t
 
 The integration fixture is
 [most\_cited\_rag\_papers.hocon](../../../tests/fixtures/tools/serpapi_search/most_cited_rag_papers.hocon). It is
-left out of the default `integration` run because it needs a key. After completing the prerequisites above, run it
-with:
+skipped when `SERPAPI_API_KEY` is not set. After completing the prerequisites above, run it with:
 
 ```bash
 python -m pytest -s -m "integration_tools_serpapi"
