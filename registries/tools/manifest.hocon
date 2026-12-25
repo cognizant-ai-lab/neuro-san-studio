@@ -160,6 +160,13 @@
 
     # Requirement to use this agent network:
     # - neuro-san>=0.6.24
+    # - SEARCHAPI_MCP_TOKEN. Sign up at https://www.searchapi.io (100 free searches, no credit card required) and
+    #   create an MCP integration at https://www.searchapi.io/mcp_integrations; the integration page gives the token
+    # - Use MCP_SERVERS_INFO_FILE for authentication. See ../../neuro_san_studio/mcp/mcp_info.hocon and ../../docs/user_guide.md#authentication
+    "tools/searchapi_search.hocon": false,
+
+    # Requirement to use this agent network:
+    # - neuro-san>=0.6.24
     # - SERPLY_API_KEY. Get one with 2,500 free credits (no credit card required) at https://serply.io
     # - Use MCP_SERVERS_INFO_FILE for authentication. See ../../neuro_san_studio/mcp/mcp_info.hocon and ../../docs/user_guide.md#authentication
     "tools/serply_search.hocon": false,
