@@ -174,6 +174,7 @@ class TestIntegrationTestHocons(TestCase, FailFastParamMixin):
                 "industry/carmax_internet_search.hocon",
                 "industry/consumer_decision_assistant_comprehensive.hocon",
                 "industry/cpg_agents_test.hocon",
+                "industry/simulink_mbd_verifier_overview.hocon",
                 # List more hocon files as they become available here.
             ]
         ),
