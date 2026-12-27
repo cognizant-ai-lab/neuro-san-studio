@@ -71,6 +71,7 @@ class FitSurrogate(CodedTool):
         scores: np.ndarray = surrogate.r_squared(features, arrays.get("outcome"))
 
         sly_data[DecisionKeys.SURROGATE] = surrogate
+        sly_data.pop(DecisionKeys.RESULT, None)
 
         reported: str = ", ".join(f"{name} R²={score:.3f}" for name, score in zip(spec.get("outcome_fields"), scores))
         weakest: float = float(np.min(scores))

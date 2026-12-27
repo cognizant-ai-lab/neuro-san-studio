@@ -128,3 +128,31 @@ class TestDecisionPipeline(TestCase):
         self.assertTrue(RenderParetoReport().invoke({"output_path": outside}, sly_data).startswith("Error:"))
         self.assertTrue(RenderParetoReport().invoke({"output_path": "report.txt"}, sly_data).startswith("Error:"))
         self.assertFalse(os.path.exists(outside))
+
+    def test_reload_invalidates_model_and_report(self):
+        """A new problem requires a new fit and search."""
+        state = {}
+        LoadDecisionProblem().invoke({}, state)
+        FitSurrogate().invoke({}, state)
+        options = {"population_size": 4, "generations": 1}
+        self.assertFalse(EvolvePrescriptors().invoke(options, state).startswith("Error:"))
+        LoadDecisionProblem().invoke({}, state)
+        self.assertTrue(EvolvePrescriptors().invoke(options, state).startswith("Error:"))
+        self.assertTrue(RenderParetoReport().invoke({}, state).startswith("Error:"))
+
+    def test_refit_invalidates_report(self):
+        """Strategies scored by the previous model must be recomputed."""
+        state = {}
+        LoadDecisionProblem().invoke({}, state)
+        FitSurrogate().invoke({}, state)
+        result = EvolvePrescriptors().invoke({"population_size": 4, "generations": 1}, state)
+        self.assertFalse(result.startswith("Error:"))
+        FitSurrogate().invoke({"alpha": 0.1}, state)
+        self.assertTrue(RenderParetoReport().invoke({}, state).startswith("Error:"))
+
+    def test_negative_seed_returns_tool_error(self):
+        """Reject invalid seeds before the random generator is initialized."""
+        state = {}
+        LoadDecisionProblem().invoke({}, state)
+        FitSurrogate().invoke({}, state)
+        self.assertRegex(EvolvePrescriptors().invoke({"seed": -1}, state), "^Error:.*seed")

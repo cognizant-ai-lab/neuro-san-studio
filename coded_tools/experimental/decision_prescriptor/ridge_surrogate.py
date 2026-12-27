@@ -77,6 +77,11 @@ class RidgeSurrogate:
         self.feature_scale = np.where(scale < self.EPSILON, 1.0, scale)
 
         design: np.ndarray = self._design_matrix(features)
+        if self.alpha == 0.0:
+            # Without regularization the design may be rank deficient.
+            self.coefficients = np.linalg.lstsq(design, targets, rcond=None)[0]
+            return self
+
         num_columns: int = design.shape[1]
 
         penalty: np.ndarray = self.alpha * np.eye(num_columns)

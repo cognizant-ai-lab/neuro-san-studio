@@ -111,18 +111,8 @@ class Nsga2:
         num_objectives: int = objectives.shape[1]
         reference: np.ndarray = np.max(objectives, axis=0) + 1.0
 
-        # For three or more objectives, fix the Monte Carlo sample set once. Reusing
-        # the same points every generation is what makes the history exactly
-        # non-decreasing instead of merely trending upward: a sample that is dominated
-        # once stays dominated, because the archive's dominated region only grows.
-        hypervolume_samples: np.ndarray | None = None
-        sample_box_volume: float | None = None
-        if num_objectives > 2:
-            sample_lower: np.ndarray = np.min(objectives, axis=0)
-            sample_box_volume = float(np.prod(reference - sample_lower))
-            hypervolume_samples = rng.uniform(
-                low=sample_lower, high=reference, size=(Hypervolume.DEFAULT_SAMPLES, num_objectives)
-            )
+        # Defer sampling until the final archive gives bounds for the entire run.
+        fronts: list[np.ndarray] = []
 
         archive_genes, archive_objectives = Nsga2.update_archive(
             np.empty((0, num_genes)), np.empty((0, num_objectives)), population, objectives
@@ -143,16 +133,28 @@ class Nsga2:
             # Elitist: parents and children compete for the next generation together,
             # so a good solution can never be lost to chance.
             combined: np.ndarray = np.vstack([population, children])
-            combined_objectives: np.ndarray = np.vstack([objectives, evaluate(children)])
+            child_objectives = evaluate(children)
+            combined_objectives: np.ndarray = np.vstack([objectives, child_objectives])
+
+            # Crowding can discard non-dominated children. Archive them before selection.
+            archive_genes, archive_objectives = Nsga2.update_archive(
+                archive_genes, archive_objectives, children, child_objectives
+            )
+            if num_objectives > 2:
+                fronts.append(archive_objectives)
+            else:
+                history.append(Hypervolume.compute(archive_objectives, reference))
 
             keep: np.ndarray = ParetoRanking.environmental_selection(combined_objectives, population_size)
             population = combined[keep]
             objectives = combined_objectives[keep]
 
-            archive_genes, archive_objectives = Nsga2.update_archive(
-                archive_genes, archive_objectives, population, objectives
-            )
-            history.append(Hypervolume.compute(archive_objectives, reference, hypervolume_samples, sample_box_volume))
+        if fronts:
+            lower_corner = np.min(archive_objectives, axis=0)
+            volume = float(np.prod(reference - lower_corner))
+            samples = rng.uniform(lower_corner, reference, size=(Hypervolume.DEFAULT_SAMPLES, num_objectives))
+            history = [Hypervolume.compute(front, reference, samples, volume) for front in fronts]
+
 
         return {
             "front_genes": archive_genes,

@@ -80,6 +80,8 @@ class LoadDecisionProblem(CodedTool):
 
         sly_data[DecisionKeys.DATASET] = rows
         sly_data[DecisionKeys.SPEC] = spec
+        sly_data.pop(DecisionKeys.SURROGATE, None)
+        sly_data.pop(DecisionKeys.RESULT, None)
 
         directions: str = ", ".join(
             f"{name} ({'maximize' if flag else 'minimize'})"

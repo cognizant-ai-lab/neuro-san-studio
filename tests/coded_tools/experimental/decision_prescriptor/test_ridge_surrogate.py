@@ -84,3 +84,10 @@ class TestRidgeSurrogate(TestCase):
         """Mismatched features and targets are a caller error worth naming."""
         with self.assertRaises(ValueError):
             RidgeSurrogate().fit(np.zeros((5, 2)), np.zeros((4, 1)))
+
+    def test_zero_penalty_with_constant_feature(self):
+        """Ordinary least squares should still recover the line with a redundant column."""
+        features = np.array([[1., 5.], [2., 5.], [3., 5.]])
+        targets = np.array([[3.], [5.], [7.]])
+        model = RidgeSurrogate(alpha=0).fit(features, targets)
+        np.testing.assert_allclose(model.predict(features), targets)
