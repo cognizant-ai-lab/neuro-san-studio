@@ -131,6 +131,12 @@ class EvolvePrescriptors(CodedTool):
         signs: np.ndarray = np.array([-1.0 if flag else 1.0 for flag in maximize], dtype=float)
         front: np.ndarray = front_objectives * signs
 
+        # Compare in minimization space against the whole archive, including undisplayed strategies.
+        population = result.get("objectives")
+        dominated = [
+            np.any(np.all(front_objectives <= point, axis=1) & np.any(front_objectives < point, axis=1))
+            for point in population
+        ]
         keep: np.ndarray = ParetoRanking.select_spread(front_objectives, self.DISPLAY_LIMIT)
         shown_front: np.ndarray = front[keep]
         shown_actions: np.ndarray = np.array(
@@ -140,7 +146,8 @@ class EvolvePrescriptors(CodedTool):
         sly_data[DecisionKeys.RESULT] = {
             "front": shown_front,
             "actions": shown_actions,
-            "population": result.get("objectives") * signs,
+            "population": population * signs,
+            "dominated": population[dominated] * signs,
             "hypervolume_history": result.get("hypervolume_history"),
             "archive_size": int(front.shape[0]),
             "generations": generations,

@@ -67,7 +67,10 @@ class TrainingArrays:
             if missing:
                 raise ValueError(f"row {index} is missing field(s): {', '.join(missing)}")
             try:
-                table.append([float(row.get(name)) for name in names])
-            except (TypeError, ValueError) as error:
+                values = [float(row.get(name)) for name in names]
+            except (TypeError, ValueError, OverflowError) as error:
                 raise ValueError(f"row {index} has a non-numeric value: {error}") from error
+            if not np.isfinite(values).all():
+                raise ValueError(f"row {index} contains a non-finite value")
+            table.append(values)
         return np.array(table, dtype=float)

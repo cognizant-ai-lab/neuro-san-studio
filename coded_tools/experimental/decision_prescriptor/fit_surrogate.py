@@ -57,10 +57,10 @@ class FitSurrogate(CodedTool):
 
         try:
             alpha: float = float(args.get("alpha", 1.0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return self._error("'alpha' must be a number.")
-        if alpha < 0:
-            return self._error("'alpha' must be non-negative.")
+        if not np.isfinite(alpha) or alpha < 0:
+            return self._error("'alpha' must be finite and non-negative.")
 
         arrays: dict[str, np.ndarray] = TrainingArrays.build(
             rows, spec.get("context_fields"), spec.get("action_fields"), spec.get("outcome_fields")

@@ -40,7 +40,7 @@ class LoadDecisionProblem(CodedTool):
         """
         Put a dataset and its field specification into sly_data.
 
-        Supplying no rows loads the bundled synthetic delivery-staffing example,
+        Omitting the rows argument loads the bundled synthetic delivery-staffing example,
         so the network is runnable without any data preparation.
 
         :param args: May contain "rows" (list of record dicts), "context_fields",
@@ -50,7 +50,9 @@ class LoadDecisionProblem(CodedTool):
         """
         rows: list[dict[str, Any]] | None = args.get("rows")
 
-        if not rows:
+        if "rows" in args and not rows:
+            return self._error("no rows supplied. Omit rows to use the built-in example.")
+        if rows is None:
             rows = SampleData.generate()
             spec: dict[str, Any] = SampleData.specification()
         else:

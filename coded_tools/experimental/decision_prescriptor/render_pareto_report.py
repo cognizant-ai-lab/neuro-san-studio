@@ -73,7 +73,7 @@ class RenderParetoReport(CodedTool):
         document: str = ParetoReport.render(
             title=title,
             front=front,
-            dominated=result.get("population"),
+            dominated=result.get("dominated"),
             actions=result.get("actions"),
             objective_labels=spec.get("outcome_fields"),
             action_labels=spec.get("action_fields"),

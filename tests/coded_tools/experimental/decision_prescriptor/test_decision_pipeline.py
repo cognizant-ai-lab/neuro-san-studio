@@ -90,6 +90,44 @@ class TestDecisionPipeline(TestCase):
         self.assertIn("Loaded 10 records", message)
         self.assertIn("c (maximize)", message)
 
+    def test_explicit_empty_rows_do_not_load_the_example(self):
+        """Only omitting rows should trigger synthetic data."""
+        state = {}
+        self.assertTrue(LoadDecisionProblem().invoke({"rows": []}, state).startswith("Error:"))
+        self.assertEqual(state, {})
+
+    def test_non_finite_records_are_rejected(self):
+        """Invalid measurements must never reach the model."""
+        for value in ("NaN", float("inf"), "-inf"):
+            with self.subTest(value=value):
+                args = {
+                    "rows": [{"x": 1, "a": 2, "y": value}],
+                    "context_fields": ["x"],
+                    "action_fields": ["a"],
+                    "outcome_fields": ["y"],
+                    "maximize": [True],
+                }
+                self.assertRegex(LoadDecisionProblem().invoke(args, {}), "Error:.*row 0.*finite")
+
+    def test_opposing_objectives_have_no_dominated_markers(self):
+        """Identical measurements with opposite goals make every strategy non-dominated."""
+        state = {}
+        args = {
+            "rows": [{"x": 1, "a": i, "cost": i, "benefit": i} for i in range(5)],
+            "context_fields": ["x"],
+            "action_fields": ["a"],
+            "outcome_fields": ["cost", "benefit"],
+            "maximize": [False, True],
+        }
+        LoadDecisionProblem().invoke(args, state)
+        FitSurrogate().invoke({}, state)
+        EvolvePrescriptors().invoke({"generations": 1, "population_size": 32}, state)
+        RenderParetoReport().invoke({"output_path": "tradeoffs.html"}, state)
+        with open("tradeoffs.html", encoding="utf-8") as handle:
+            report = handle.read()
+        self.assertIn("<svg", report)
+        self.assertNotIn('class="dominated"', report)
+
     def test_mismatched_maximize_length_is_rejected(self):
         """One direction per outcome, or the objectives get silently mis-signed."""
         message = LoadDecisionProblem().invoke(
@@ -108,7 +146,9 @@ class TestDecisionPipeline(TestCase):
         """A non-numeric alpha should be named, not raise out of the tool."""
         sly_data = {}
         LoadDecisionProblem().invoke({}, sly_data)
-        self.assertTrue(FitSurrogate().invoke({"alpha": "wide"}, sly_data).startswith("Error:"))
+        for alpha in ("wide", "NaN", float("inf")):
+            with self.subTest(alpha=alpha):
+                self.assertTrue(FitSurrogate().invoke({"alpha": alpha}, sly_data).startswith("Error:"))
 
     def test_oversized_search_is_rejected(self):
         """A search past the caps would hold the server for an unbounded time."""
