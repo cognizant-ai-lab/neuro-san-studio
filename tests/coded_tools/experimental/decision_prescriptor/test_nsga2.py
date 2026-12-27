@@ -131,15 +131,18 @@ class TestNsga2(TestCase):
 
     def test_archive_keeps_children_lost_to_crowding(self):
         """Both endpoints survive selection, but the interior children still belong in the archive."""
-        batches = iter([np.array([[0., 3.], [3., 0.]]), np.array([[1., 2.], [2., 1.]])])
+        batches = iter([np.array([[0.0, 3.0], [3.0, 0.0]]), np.array([[1.0, 2.0], [2.0, 1.0]])])
         result = Nsga2.evolve(lambda _: next(batches), np.zeros(1), np.ones(1), population_size=2, generations=1)
         np.testing.assert_array_equal(np.sort(result["front_objectives"][:, 0]), np.arange(4))
 
     def test_hypervolume_counts_improvements_beyond_initial_minima(self):
         """With reference (2, 2, 2), the dominated cube grows from side one to side two."""
-        levels = iter([1., 1., 0.])
+        levels = iter([1.0, 1.0, 0.0])
         result = Nsga2.evolve(
-            lambda genes: np.full((len(genes), 3), next(levels)), np.zeros(1), np.ones(1),
-            population_size=2, generations=2
+            lambda genes: np.full((len(genes), 3), next(levels)),
+            np.zeros(1),
+            np.ones(1),
+            population_size=2,
+            generations=2,
         )
-        np.testing.assert_allclose(result["hypervolume_history"], [1., 8.], atol=0.15)
+        np.testing.assert_allclose(result["hypervolume_history"], [1.0, 8.0], atol=0.15)

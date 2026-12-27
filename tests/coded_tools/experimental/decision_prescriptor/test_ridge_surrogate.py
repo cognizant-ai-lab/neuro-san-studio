@@ -87,7 +87,7 @@ class TestRidgeSurrogate(TestCase):
 
     def test_zero_penalty_with_constant_feature(self):
         """Ordinary least squares should still recover the line with a redundant column."""
-        features = np.array([[1., 5.], [2., 5.], [3., 5.]])
-        targets = np.array([[3.], [5.], [7.]])
+        features = np.array([[1.0, 5.0], [2.0, 5.0], [3.0, 5.0]])
+        targets = np.array([[3.0], [5.0], [7.0]])
         model = RidgeSurrogate(alpha=0).fit(features, targets)
         np.testing.assert_allclose(model.predict(features), targets)

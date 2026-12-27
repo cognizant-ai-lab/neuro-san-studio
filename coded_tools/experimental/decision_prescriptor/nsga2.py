@@ -155,7 +155,6 @@ class Nsga2:
             samples = rng.uniform(lower_corner, reference, size=(Hypervolume.DEFAULT_SAMPLES, num_objectives))
             history = [Hypervolume.compute(front, reference, samples, volume) for front in fronts]
 
-
         return {
             "front_genes": archive_genes,
             "front_objectives": archive_objectives,
