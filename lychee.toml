@@ -1,0 +1,4 @@
+# Space out README badge checks while keeping timeouts and broken links fatal.
+[hosts."img.shields.io"]
+concurrency = 1
+request_interval = "1s"
