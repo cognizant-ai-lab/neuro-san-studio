@@ -1,3 +1,6 @@
+# Allow slow responses to complete. Exhausted retries still fail validation.
+timeout = 60
+
 # Stagger badge requests without letting one slow response block the entire host.
 [hosts."img.shields.io"]
 concurrency = 4
