@@ -1,4 +1,5 @@
-# Space out README badge checks while keeping timeouts and broken links fatal.
+# Stagger badge requests without letting one slow response block the entire host.
 [hosts."img.shields.io"]
-concurrency = 1
-request_interval = "1s"
+concurrency = 4
+request_interval = "2s"
+headers = { "Accept" = "image/svg+xml", "User-Agent" = "neuro-san-studio-link-checker/1.0 (+https://github.com/cognizant-ai-lab/neuro-san-studio)" }
