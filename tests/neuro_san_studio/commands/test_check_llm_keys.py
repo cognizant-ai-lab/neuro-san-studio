@@ -140,6 +140,11 @@ class TestValidateTier2:
             ("A" * 18 + "_", ValidationStatus.INVALID_FORMAT),
             ("A" * 17 + "-_!", ValidationStatus.INVALID_FORMAT),
             ("A" * 18 + "-_", ValidationStatus.VALID),
+            # AI Studio auth keys start with "AQ."; a dot anywhere else is still rejected.
+            ("AQ." + "A" * 20, ValidationStatus.VALID),
+            ("AQ." + "A" * 19, ValidationStatus.INVALID_FORMAT),
+            ("A" * 20 + ".", ValidationStatus.INVALID_FORMAT),
+            ("A" * 10 + "." + "A" * 10, ValidationStatus.INVALID_FORMAT),
         ],
     )
     def test_google_key_format(self, monkeypatch: MonkeyPatch, value: str, expected: ValidationStatus) -> None:
