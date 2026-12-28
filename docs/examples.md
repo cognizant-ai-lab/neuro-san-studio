@@ -37,6 +37,7 @@ Here are a few examples ordered by level of complexity.
     - [Wikimedia Search](#wikimedia-search)
     - [Internet Info Gatherer](#internet-info-gatherer)
     - [FXMacroData](#fxmacrodata)
+    - [SerpApi Search](#serpapi-search)
     - [Gmail Assistant](#gmail-assistant)
     - [Google Workspace Assistant](#google-workspace-assistant)
     - [Agent Network HTML Creator](#agent-network-html-creator)
@@ -320,6 +321,15 @@ press releases and FX market session times. It connects to the hosted FXMacroDat
 API key for US data; an optional key adds 21 more currencies, full history and real-time releases.
 
 **Tags:** `tool`, `MCP`, `FXMacroData`
+
+### SerpApi Search
+
+[SerpApi Search](examples/tools/serpapi_search.md) is a single-agent system that answers questions from live search
+results on the engine that fits the question, such as Google Maps for places, Google Shopping for prices, Google
+Scholar for papers, Google Flights, Amazon or YouTube. It connects to the hosted SerpApi MCP server, which needs an
+API key; the free plan includes 250 searches per month.
+
+**Tags:** `tool`, `MCP`, `search`, `SerpApi`
 
 ### Gmail Assistant
 

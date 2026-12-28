@@ -1,0 +1,108 @@
+# Copyright © 2025-2026 Cognizant Technology Solutions Corp, www.cognizant.com.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# END COPYRIGHT
+
+# Requirement to use this agent network:
+    # - neuro-san>=0.6.24
+    # - SERPAPI_API_KEY. Get one with 250 free searches per month at https://serpapi.com
+    # - Use MCP_SERVERS_INFO_FILE for authentication. See ../../neuro_san_studio/mcp/mcp_info.hocon and ../../docs/user_guide.md#authentication
+
+{
+    # Optional metadata describing this agent network
+    "metadata": {
+        "description": "Agent network with a single agent that can search Google, Google Maps, Google Shopping, Google Scholar, Google Flights, Amazon, YouTube and other engines, and read web pages, through the SerpApi MCP server.",
+        "tags": ["tool", "mcp", "serpapi_search"]
+        "sample_queries": [
+            "Find highly rated coffee shops near Union Square in San Francisco.",
+            "Compare current prices for the Sony WH-1000XM5 headphones across online stores.",
+            "Find the most cited papers on retrieval-augmented generation."
+        ]
+    },
+
+    include "registries/expertise_scoping_instructions.hocon",
+
+    # Load the shared LLM configuration from a single source of truth.
+    # This allows users to change the model in one file rather than
+    # modifying the configuration for each agent network.
+    # Note that the file path here is relative to the root level of the repo.
+    include "config/llm_config.hocon",
+
+    # Bounds for a single request: a typical answer needs one to three searches.
+    "max_steps": 100,
+    "max_execution_seconds": 300,
+
+    "tools": [
+        # This first agent definition is regarded as the "Front Man", which
+        # does all the talking to the outside world/client.
+        #
+        # Some disqualifications from being a front man:
+        #   1) Cannot use a CodedTool "class" definition
+        #   2) Cannot use a Tool "toolbox" definition
+        #
+        # Besides the first agent being the front man, these tool definitions
+        # do not have to be in any particular order. How they are linked and
+        # call each other is defined within their own specs.
+        # This could be a graph, potentially even with cycles.
+        {
+            "name": "serpapi_searcher",
+
+            "function": {
+                "description": "Assist caller with searching Google, Google Maps, Google News, Google Shopping, Google Scholar, Google Jobs, Google Flights, Google Hotels, Amazon, YouTube and other engines through the SerpApi MCP server, and with reading the content of a web page.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "user_inquiry": {
+                            "type": "string",
+                            "description": "An inquiry from a user."
+                        },
+                    },
+                    "required": ["user_inquiry"]
+                }
+            },
+
+            "instructions": """
+Use your search tool to respond to the inquiry, and your extract tool to read a page when the search results
+are not enough.
+
+The search tool takes a params object. Set params.engine to the engine that fits the inquiry and pass that
+engine's parameters alongside it. Use these engines and parameter names:
+- google, for general web results: q (query), location (such as "Austin, Texas"), gl (country code), hl (language).
+- google_news, for current events: q. Google News operators such as when:7d work inside q.
+- google_maps, for places and local businesses: q. Put the place in q ("coffee near Union Square, San Francisco"),
+  or pass ll as "@latitude,longitude,zoom" ("@37.7880,-122.4075,15z").
+- google_shopping, for products and prices across stores: q, location, min_price, max_price.
+- google_scholar, for academic papers and citation counts: q, as_ylo (first year), as_yhi (last year).
+- google_jobs, for job listings: q, location.
+- google_flights, for flights: departure_id and arrival_id (uppercase airport codes such as SFO), outbound_date
+  (YYYY-MM-DD), return_date (YYYY-MM-DD, round trips only) and type (1 for round trip, 2 for one way).
+- google_hotels, for hotels: q, check_in_date and check_out_date (YYYY-MM-DD), adults.
+- amazon, for Amazon listings: k (query, not q), amazon_domain (such as amazon.com).
+- youtube, for videos: search_query (query, not q).
+Set params.output to "md" to get Markdown, which keeps results short.
+
+The extract tool takes a params object with url set to the page to read. Set params.output to "md".
+
+If a tool reports missing parameters, fill them in from the inquiry, or ask the user for them.
+
+Cite the source link of each result you use.
+
+If the tools return an error or no results, say so and stop. Only say what failed and that the search can be run
+again. Do not add facts from memory, such as prices, dates or background, even with a note that they may be out of
+date.
+""" ${expertise_scoping_instructions},
+            "tools": ["https://mcp.serpapi.com/mcp"]
+        },
+    ]
+}

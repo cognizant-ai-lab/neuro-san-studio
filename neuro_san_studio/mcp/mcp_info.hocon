@@ -144,6 +144,24 @@
     #     # See https://developers.google.com/maps/ai/grounding-lite for more details on the tools and how to get started.
     # },
 
+    # SerpApi MCP — one search tool that reaches Google, Google Maps, Google News, Google Shopping,
+    # Google Scholar, Google Jobs, Google Flights, Amazon, YouTube and 200+ other engines through SerpApi.
+    # The engine is chosen per call with the params.engine argument; params.output="md" returns Markdown.
+    # Get an API key with 250 free searches per month at https://serpapi.com/users/sign_up?plan=free
+    # Set the SERPAPI_API_KEY environment variable, then uncomment this section to enable.
+    # Docs: https://serpapi.com/mcp
+    # "https://mcp.serpapi.com/mcp": {
+    #     "http_headers": {
+    #        # SERPAPI_API_KEY is an environment variable that should contain a valid SerpApi API key.
+    #        # "${...}" syntax will substitute the value of the environment variable at runtime.
+    #         "Authorization": "Bearer "${SERPAPI_API_KEY}
+    #     },
+    #     "tools": ["search", "extract"]
+    #     # search runs a query on the engine named in params.engine; extract reads a page URL as JSON or Markdown.
+    #     # The server's search_table and search_dashboard tools render an MCP Apps UI and are left out because
+    #     # they do not help inside an agent network.
+    # },
+
     # Serply MCP — Google web, News and Scholar search (and more) via the Serply API.
     # Serply does not run a search engine of its own: it returns real Google results as
     # structured JSON, so Google's own query syntax works as written.
