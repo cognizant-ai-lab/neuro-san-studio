@@ -1,0 +1,17 @@
+[[networks]]
+name = "basic/hello_world"
+label = "Hello World"
+request_type = "requests to write a short announcement or a greeting for a specific audience"
+example = "Write a two-word greeting for a newly discovered planet."
+
+[[networks]]
+name = "basic/music_nerd"
+label = "Music Nerd"
+request_type = "factual questions about songs, artists, albums, or recordings"
+example = "Who recorded Yellow Submarine?"
+
+[[networks]]
+name = "basic/coffee_finder"
+label = "Coffee Finder"
+request_type = "requests to find a place serving coffee at a given time in the demo"
+example = "It's 2 a.m. Where can I get coffee?"
