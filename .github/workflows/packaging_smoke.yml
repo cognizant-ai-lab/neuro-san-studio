@@ -13,8 +13,8 @@ jobs:
   packaged-install-smoke-test:
     # don't run this job in sync'd clones
     if: github.repository == 'cognizant-ai-lab/neuro-san-studio'
-    # cognizant-ai-lab/build-common 1.0.13
-    uses: cognizant-ai-lab/build-common/.github/workflows/_python-quality-gate.yml@e11ab4d3725a79bd8b28c3f7fb0785615290cf24
+    # cognizant-ai-lab/build-common 1.0.15
+    uses: cognizant-ai-lab/build-common/.github/workflows/_python-quality-gate.yml@3864fd615314c035a2f10176988a5aede4829df4
     with:
       python-version: '3.12'
       # Every version the package claims support for: what the wheel ships, and whether its

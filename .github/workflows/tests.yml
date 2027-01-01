@@ -17,8 +17,8 @@ jobs:
       (github.event_name == 'push' && github.ref != 'refs/heads/main') ||
       (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.full_name != github.repository)
-    # 1.0.13
-    uses: cognizant-ai-lab/build-common/.github/workflows/_python-quality-gate.yml@e11ab4d3725a79bd8b28c3f7fb0785615290cf24
+    # 1.0.15
+    uses: cognizant-ai-lab/build-common/.github/workflows/_python-quality-gate.yml@3864fd615314c035a2f10176988a5aede4829df4
     with:
       python-version: '3.12'
       test-python-versions: '["3.12", "3.13", "3.14"]'
